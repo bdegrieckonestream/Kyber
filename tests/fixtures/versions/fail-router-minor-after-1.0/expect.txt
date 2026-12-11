@@ -1,0 +1,1 @@
+1.2.0 → 1.3.0 is a minor bump; this change needs major (router changed: skill `demo-router` v2 → v3)

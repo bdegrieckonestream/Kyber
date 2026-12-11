@@ -1,0 +1,1 @@
+CHANGELOG.md section 0.3.1 needs a line like '- skill `demo-skill` ... v2

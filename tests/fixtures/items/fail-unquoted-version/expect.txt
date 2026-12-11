@@ -1,0 +1,1 @@
+metadata.kyber-version must be a quoted string

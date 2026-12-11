@@ -1,0 +1,1 @@
+skills/demo-router/playbooks/flat.md: playbooks must live in their own folder

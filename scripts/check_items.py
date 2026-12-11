@@ -1,0 +1,123 @@
+"""Check that every skill and playbook carries complete origin metadata.
+
+Usage: python scripts/check_items.py [--root DIR]
+
+Rules (design section 8):
+- the file starts with YAML frontmatter holding `name` (equal to the folder
+  name), a non-empty `description` and a `metadata` mapping of strings;
+- `metadata.kyber-version` is a quoted positive integer, e.g. "1";
+- `metadata.origin` is pstack, matt, onestream-developer or personal;
+- unless origin is personal: `upstream-repo` (https URL), `upstream-path` and
+  `upstream-commit` (full 40-character SHA) are present;
+- personal items carry no upstream-* keys;
+- `upstream-name`, when present, differs from `name` (it records a rename);
+- playbooks use the folder layout playbooks/<name>/PLAYBOOK.md.
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+from pathlib import Path
+
+from kyber_items import PLAYBOOK, FrontmatterError, ItemRef, discover, parse_frontmatter
+
+ORIGINS = ("pstack", "matt", "onestream-developer", "personal")
+UPSTREAM_REQUIRED = ("upstream-repo", "upstream-path", "upstream-commit")
+UPSTREAM_KEYS = UPSTREAM_REQUIRED + ("upstream-name",)
+SHA = re.compile(r"[0-9a-f]{40}")
+NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
+
+
+def check_item(root: Path, item: ItemRef) -> list[str]:
+    path = root / item.entry
+    try:
+        fm = parse_frontmatter(path.read_text(encoding="utf-8"))
+    except FrontmatterError as exc:
+        return [str(exc)]
+
+    errors: list[str] = []
+    name = fm.get("name")
+    if name != item.name:
+        errors.append(f"name is {name!r}, expected the folder name {item.name!r}")
+    elif not NAME.fullmatch(name):
+        errors.append(f"name {name!r} must be lowercase letters, digits and hyphens")
+    description = fm.get("description")
+    if not isinstance(description, str) or not description.strip():
+        errors.append("description is missing or empty")
+
+    metadata = fm.get("metadata")
+    if metadata is None:
+        return errors + ["metadata is missing (needs kyber-version and origin)"]
+    if not isinstance(metadata, dict):
+        return errors + ["metadata must be a mapping of string keys to string values"]
+    for key, value in metadata.items():
+        if not isinstance(value, str):
+            errors.append(f"metadata.{key} must be a quoted string, got {value!r}")
+
+    version = metadata.get("kyber-version")
+    if version is None:
+        errors.append("metadata.kyber-version is missing")
+    elif isinstance(version, str) and not (version.isdigit() and int(version) >= 1):
+        errors.append(f"metadata.kyber-version {version!r} must be a positive integer string like \"1\"")
+
+    origin = metadata.get("origin")
+    if origin is None:
+        errors.append("metadata.origin is missing")
+        return errors
+    if origin not in ORIGINS:
+        errors.append(f"metadata.origin {origin!r} must be one of {', '.join(ORIGINS)}")
+        return errors
+
+    if origin == "personal":
+        for key in UPSTREAM_KEYS:
+            if key in metadata:
+                errors.append(f"metadata.{key} is set but origin is personal")
+        return errors
+
+    for key in UPSTREAM_REQUIRED:
+        if not metadata.get(key):
+            errors.append(f"metadata.{key} is missing (required when origin is {origin})")
+    repo = metadata.get("upstream-repo")
+    if isinstance(repo, str) and repo and not repo.startswith("https://"):
+        errors.append(f"metadata.upstream-repo {repo!r} must be an https URL")
+    commit = metadata.get("upstream-commit")
+    if isinstance(commit, str) and commit and not SHA.fullmatch(commit):
+        errors.append(f"metadata.upstream-commit {commit!r} must be a full 40-character lowercase SHA")
+    if "upstream-name" in metadata and metadata["upstream-name"] == name:
+        errors.append("metadata.upstream-name equals name; set it only when the item was renamed")
+    return errors
+
+
+def flat_playbooks(root: Path) -> list[str]:
+    return sorted(
+        p.relative_to(root).as_posix() for p in (root / "skills").glob("*/playbooks/*.md")
+    )
+
+
+def run(root: Path) -> list[str]:
+    problems: list[str] = []
+    items = discover(root)
+    for item in items:
+        for error in check_item(root, item):
+            problems.append(f"{item.entry}: {error}")
+    for path in flat_playbooks(root):
+        problems.append(f"{path}: playbooks must live in their own folder as playbooks/<name>/PLAYBOOK.md")
+    skills = sum(1 for i in items if i.kind != PLAYBOOK)
+    print(f"check_items: {skills} skills, {len(items) - skills} playbooks checked")
+    return problems
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--root", type=Path, default=Path.cwd(), help="repo root (default: cwd)")
+    args = parser.parse_args(argv)
+    problems = run(args.root.resolve())
+    for problem in problems:
+        print(f"error: {problem}")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

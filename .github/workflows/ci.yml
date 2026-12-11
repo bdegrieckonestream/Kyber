@@ -16,13 +16,28 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
-      - name: Install check-jsonschema
-        run: pip install "check-jsonschema==0.40.0"
+      - name: Install dev requirements
+        run: pip install -r requirements-dev.txt
+
+      - name: Check tests
+        run: python -m pytest tests/ -q
+
+      - name: Skills and playbooks carry origin metadata
+        run: python scripts/check_items.py
+
+      - name: Playbooks have no human branching and valid checkpoints
+        run: python scripts/check_playbooks.py
+
+      - name: Item versions, plugin SemVer bump and CHANGELOG match the diff
+        if: github.event_name == 'pull_request'
+        run: python scripts/check_versions.py --base "origin/${{ github.base_ref }}"
 
       - name: config/schema.json is a valid JSON Schema
         run: check-jsonschema --check-metaschema config/schema.json

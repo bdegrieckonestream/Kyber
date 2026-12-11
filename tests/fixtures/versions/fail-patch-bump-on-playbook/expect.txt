@@ -1,0 +1,1 @@
+0.3.0 → 0.3.1 is a patch bump; this change needs minor (playbook changed: playbook `demo-feature` v1 → v2)

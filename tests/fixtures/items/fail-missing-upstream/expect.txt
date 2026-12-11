@@ -1,0 +1,2 @@
+metadata.upstream-path is missing
+metadata.upstream-commit is missing

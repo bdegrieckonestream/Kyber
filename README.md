@@ -4,7 +4,7 @@ kyber is a Cursor plugin that gives agent work one front door. Type `/kyber <tas
 
 ## Status
 
-Version `0.1.0` is the scaffold: a loadable plugin with no skills, playbooks or agents yet. They arrive in later phases; see `CHANGELOG.md`.
+Version `0.1.1` is the scaffold plus the CI gates: a loadable plugin with no skills, playbooks or agents yet. They arrive in later phases; see `CHANGELOG.md`.
 
 ## Install locally
 
@@ -42,15 +42,37 @@ A `schemaVersion` change is a plugin major version bump.
 
 ## CI
 
-`.github/workflows/ci.yml` checks that `config/schema.json` is a valid JSON Schema, `config/defaults.json` matches it, the schema rejects a bad value, `.cursor-plugin/plugin.json` matches Cursor's plugin manifest schema, and `CHANGELOG.md` has a section for the manifest version.
+`.github/workflows/ci.yml` checks that `config/schema.json` is a valid JSON Schema, `config/defaults.json` matches it, the schema rejects a bad value, `.cursor-plugin/plugin.json` matches Cursor's plugin manifest schema, and `CHANGELOG.md` has a section for the manifest version. It also runs three gates on skills and playbooks:
+
+| Script | Fails when |
+| --- | --- |
+| `scripts/check_items.py` | A `SKILL.md` or `PLAYBOOK.md` lacks frontmatter `name` (equal to its folder), `description`, or `metadata` with a quoted `kyber-version`, a known `origin`, and, unless `origin: personal`, `upstream-repo`, `upstream-path` and a full `upstream-commit` SHA. Also fails on flat `playbooks/<name>.md` files |
+| `scripts/check_versions.py` (pull requests) | A changed item keeps its `kyber-version`; `plugin.json` is not bumped by the required level; `CHANGELOG.md` has no section for the new version or no line per changed item |
+| `scripts/check_playbooks.py` | A playbook or its `local-addendum.md` hands skill selection to a person ("ask the user which skill", "let the user choose", "offer the options"), or uses a checkpoint tag other than `[checkpoint: requirements|design|spec|build|verify|pr]` |
+
+Every pull request bumps `plugin.json` and adds a `CHANGELOG.md` section. The required level is the highest of: major for a change under the router skill (the skill folder holding `playbooks/`) or a `schemaVersion` change; minor for an added, removed or changed playbook, an added or removed skill, or another schema change; patch for a changed skill or any other file. Below `1.0.0`, a minor bump satisfies a major requirement. A changelog line names the item and its new version, for example:
+
+```markdown
+## 0.4.0
+
+- playbook `feature` v1 → v2: Verify step calls the repo verification skill.
+- skill `grilling` v1: added.
+- skill `ask-matt` removed: folded into grilling.
+```
 
 Run the same checks locally:
 
 ```bash
-pip install check-jsonschema
+pip install -r requirements-dev.txt
 check-jsonschema --check-metaschema config/schema.json
 check-jsonschema --schemafile config/schema.json config/defaults.json
+python -m pytest tests/
+python scripts/check_items.py
+python scripts/check_playbooks.py
+python scripts/check_versions.py --base origin/main   # after committing
 ```
+
+`tests/fixtures/base/` is a small valid plugin tree; each folder under `tests/fixtures/items`, `playbooks` and `versions` overlays it with one broken (`fail-*`, errors listed in `expect.txt`) or fixed (`pass-*`) change.
 
 ## Licenses
 

@@ -1,0 +1,1 @@
+skill `demo-skill` changed but kyber-version is still 1 (base 1)

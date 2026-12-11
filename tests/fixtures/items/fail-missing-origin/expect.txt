@@ -1,0 +1,1 @@
+skills/demo-skill/SKILL.md: metadata.origin is missing

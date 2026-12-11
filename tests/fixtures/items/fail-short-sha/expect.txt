@@ -1,0 +1,1 @@
+must be a full 40-character lowercase SHA

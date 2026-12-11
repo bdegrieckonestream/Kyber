@@ -1,0 +1,1 @@
+this change needs major (config/schema.json schemaVersion 1 → 2)
