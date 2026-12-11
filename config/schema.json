@@ -1,0 +1,92 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/bdegrieckonestream/Kyber/config/schema.json",
+  "title": "kyber config",
+  "description": "Shape of config/defaults.json and of the per-user ~/.kyber/config.json. A schemaVersion change is a plugin major bump.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion"],
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "checkins": {
+      "description": "heavy pauses at every [checkpoint]; moderate at requirements, spec and pr; none never.",
+      "enum": ["heavy", "moderate", "none"]
+    },
+    "disabled": {
+      "description": "Skills and playbooks the router skips. They stay installed.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "skills": { "$ref": "#/$defs/nameList" },
+        "playbooks": { "$ref": "#/$defs/nameList" }
+      }
+    },
+    "models": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "budget": {
+          "description": "large = xhigh, medium = high, small = medium reasoning.",
+          "enum": ["large", "medium", "small"]
+        },
+        "roles": {
+          "description": "Model per pstack role. Panel roles take a list; one subagent runs per entry.",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "feature, refactoring": { "$ref": "#/$defs/model" },
+            "bug-fix": { "$ref": "#/$defs/model" },
+            "perf-issue": { "$ref": "#/$defs/model" },
+            "hillclimb": { "$ref": "#/$defs/model" },
+            "judgment and prose": { "$ref": "#/$defs/model" },
+            "arena runners": { "$ref": "#/$defs/modelList" },
+            "arena cross-judge pool": { "$ref": "#/$defs/modelList" },
+            "swarm workers": { "$ref": "#/$defs/model" },
+            "interrogate reviewers": { "$ref": "#/$defs/modelList" }
+          }
+        },
+        "blocked": {
+          "description": "Glob patterns. A blocked slug is removed from every role.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9*?.\\[\\]-]+$"
+          }
+        }
+      }
+    },
+    "ticket": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "prompt": {
+          "description": "Suggest a Jira ticket when work will ship a PR and none exists.",
+          "type": "boolean"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "nameList": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*$"
+      }
+    },
+    "model": {
+      "description": "A model slug, or inherit-parent / auto to run on the parent chat model.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9.-]*$"
+    },
+    "modelList": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/model" }
+    }
+  }
+}
