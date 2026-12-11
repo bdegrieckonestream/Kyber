@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  CURSOR_PLUGIN_SCHEMA: https://raw.githubusercontent.com/cursor/plugins/69cc6836c79e0fe9ec02748f638d76b2caf0f554/schemas/plugin.schema.json
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install check-jsonschema
+        run: pip install "check-jsonschema==0.40.0"
+
+      - name: config/schema.json is a valid JSON Schema
+        run: check-jsonschema --check-metaschema config/schema.json
+
+      - name: config/defaults.json matches config/schema.json
+        run: check-jsonschema --schemafile config/schema.json config/defaults.json
+
+      - name: Schema rejects a bad config
+        run: |
+          echo '{"schemaVersion": 1, "checkins": "sometimes"}' > /tmp/bad-config.json
+          if check-jsonschema --schemafile config/schema.json /tmp/bad-config.json; then
+            echo "schema accepted an invalid checkins value"
+            exit 1
+          fi
+
+      - name: plugin.json matches the Cursor plugin manifest schema
+        run: check-jsonschema --schemafile "$CURSOR_PLUGIN_SCHEMA" .cursor-plugin/plugin.json
+
+      - name: plugin.json is named kyber, has a SemVer version, and CHANGELOG has its section
+        run: |
+          python - <<'EOF'
+          import json, re, sys
+          manifest = json.load(open(".cursor-plugin/plugin.json"))
+          errors = []
+          if manifest.get("name") != "kyber":
+              errors.append(f"name is {manifest.get('name')!r}, expected 'kyber'")
+          version = manifest.get("version", "")
+          if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+              errors.append(f"version {version!r} is not MAJOR.MINOR.PATCH")
+          changelog = open("CHANGELOG.md", encoding="utf-8").read()
+          if not re.search(rf"^## {re.escape(version)}$", changelog, re.M):
+              errors.append(f"CHANGELOG.md has no '## {version}' section")
+          for e in errors:
+              print(e)
+          sys.exit(1 if errors else 0)
+          EOF
