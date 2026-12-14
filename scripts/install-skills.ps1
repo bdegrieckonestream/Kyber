@@ -1,7 +1,7 @@
 # Install or update Kyber without Cursor's plugin system (Windows PowerShell 5.1 or PowerShell 7).
 #
 #   & ([scriptblock]::Create((gh api repos/bdegrieckonestream/kyber/contents/scripts/install-skills.ps1 -H "Accept: application/vnd.github.raw" | Out-String)))
-#   .\install-skills.ps1 [-NoPull] [-Force] [-RuleRepo DIR]
+#   .\install-skills.ps1 [-NoPull] [-Force] [-RuleRepo DIR] [-Check]
 #
 # For setups where a team admin blocks plugin imports. Cursor loads skills from
 # ~\.cursor\skills with no plugin involved, so this keeps one full clone of
@@ -20,8 +20,13 @@
 # always-on rule (rules\kyber-start.mdc) is copied into one repo with -RuleRepo.
 # Without it, start a task with /kyber.
 #
+# Every run ends by checking the copies the way Cursor reads them (SKILL.md in its
+# own folder, frontmatter with `name` matching the folder, a description of at
+# most 1024 characters) and printing the folder Cursor must see. -Check does only
+# that, without pulling or copying.
+#
 # The one-liner can't take parameters, so each has an environment variable:
-# KYBER_NO_PULL=1, KYBER_FORCE=1, KYBER_RULE_REPO. Also KYBER_CLONE (clone
+# KYBER_NO_PULL=1, KYBER_FORCE=1, KYBER_RULE_REPO, KYBER_CHECK=1. Also KYBER_CLONE (clone
 # folder), KYBER_SKILLS_DIR (default ~\.cursor\skills), KYBER_REPO (owner/name,
 # default bdegrieckonestream/kyber), KYBER_REPO_URL (clone URL; wins) and
 # KYBER_HOME (default ~\.kyber).
@@ -30,11 +35,12 @@
 param(
     [switch]$NoPull,
     [switch]$Force,
+    [switch]$Check,
     [string]$RuleRepo
 )
 
 function Install-KyberSkills {
-    param([bool]$NoPull, [bool]$Force, [string]$RuleRepo, [string]$ScriptRoot)
+    param([bool]$NoPull, [bool]$Force, [bool]$Check, [string]$RuleRepo, [string]$ScriptRoot)
 
     $repo = if ($env:KYBER_REPO) { $env:KYBER_REPO } else { 'bdegrieckonestream/kyber' }
     $userHome = if ($env:USERPROFILE) { $env:USERPROFILE } else { $HOME }
@@ -42,6 +48,7 @@ function Install-KyberSkills {
     $skillsDir = if ($env:KYBER_SKILLS_DIR) { $env:KYBER_SKILLS_DIR } else { Join-Path $userHome '.cursor\skills' }
     if ($env:KYBER_NO_PULL) { $NoPull = $true }  # pragma: allowlist secret
     if ($env:KYBER_FORCE) { $Force = $true }  # pragma: allowlist secret
+    if ($env:KYBER_CHECK) { $Check = $true }  # pragma: allowlist secret
     if (-not $RuleRepo -and $env:KYBER_RULE_REPO) { $RuleRepo = $env:KYBER_RULE_REPO }
 
     function Get-KyberVersion([string]$folder) {
@@ -61,6 +68,33 @@ function Install-KyberSkills {
         throw 'git is not installed'
     }
 
+    # Reads each copy the way Cursor's docs say it does: SKILL.md inside its own folder,
+    # frontmatter with `name` equal to the folder and a description of 1024 characters
+    # at most. Warnings only; Cursor still loads a skill that is over a limit.
+    function Test-KyberSkills([string]$dir, [string[]]$names) {
+        $problems = 0
+        $crlf = 0
+        $checked = 0
+        foreach ($name in $names) {
+            $file = Join-Path $dir "$name\SKILL.md"
+            if (-not (Test-Path $file)) { Write-Warning "${name}: $file is missing"; $problems++; continue }
+            $checked++
+            $text = [System.IO.File]::ReadAllText($file)
+            if ($text.Contains("`r`n")) { $crlf++ }
+            if ($text.Length -gt 0 -and [int][char]$text[0] -eq 0xFEFF) { Write-Warning "${name}: SKILL.md starts with a byte order mark"; $problems++ }
+            $front = [regex]::Match($text.TrimStart([char]0xFEFF), '^---\r?\n(.*?)\r?\n---', 'Singleline')
+            if (-not $front.Success) { Write-Warning "${name}: SKILL.md has no frontmatter between --- lines"; $problems++; continue }
+            $fm = $front.Groups[1].Value
+            $nameLine = [regex]::Match($fm, '(?m)^name:\s*(.+?)\s*$')
+            $descLine = [regex]::Match($fm, '(?m)^description:\s*(.+?)\s*$')
+            if (-not $nameLine.Success -or $nameLine.Groups[1].Value.Trim([char[]]@('"', "'")) -ne $name) { Write-Warning "${name}: frontmatter name doesn't match the folder"; $problems++ }
+            if (-not $descLine.Success) { Write-Warning "${name}: frontmatter has no description"; $problems++ }
+            elseif ($descLine.Groups[1].Value.Length -gt 1026) { Write-Warning "${name}: description is over 1024 characters"; $problems++ }
+        }
+        Write-Host "Checked $checked skills in ${dir}: $problems problems; $crlf use CRLF line endings"
+        Write-Host "Cursor reads user skills from $dir (one folder per skill, each with SKILL.md). Skills are listed when a chat starts: fully quit Cursor (File > Exit), reopen it, start a NEW chat, then type /kyber. Customize > Skills > User shows what Cursor found."
+    }
+
     # The clone: KYBER_CLONE, else the one this script sits in, else ~\.kyber\kyber.
     $here = $null
     if ($ScriptRoot) {
@@ -68,6 +102,15 @@ function Install-KyberSkills {
         if (Test-Path (Join-Path $candidate '.cursor-plugin\plugin.json')) { $here = $candidate }
     }
     $clone = if ($env:KYBER_CLONE) { $env:KYBER_CLONE } elseif ($here) { $here } else { Join-Path $kyberHome 'kyber' }
+
+    if ($Check) {
+        if (-not (Test-Path (Join-Path $clone 'skills'))) { throw "$clone is not a Kyber clone; nothing to check" }
+        $names = @(Get-ChildItem -Directory (Join-Path $clone 'skills') | Where-Object { Test-Path (Join-Path $_.FullName 'SKILL.md') } | ForEach-Object { $_.Name })
+        Test-KyberSkills $skillsDir $names
+        $pointer = Join-Path $skillsDir 'kyber\.plugin-root'
+        if (Test-Path $pointer) { Write-Host "kyber's .plugin-root names $((Get-Content -Raw $pointer).Trim())" } else { Write-Warning "$pointer is missing; rerun the script without -Check" }
+        return
+    }
 
     if (Test-Path (Join-Path $clone '.git')) {
         if ($NoPull) {
@@ -149,6 +192,7 @@ function Install-KyberSkills {
     }
 
     Write-Host "Copied $installed skills into $skillsDir (kyber $version, $commit); skipped $skipped, removed $removed no longer shipped"
+    Test-KyberSkills $skillsDir @($shipped.Keys | Sort-Object)
     if ($skipped -gt 0 -and -not (Test-Path (Join-Path $skillsDir 'kyber\.kyber-managed'))) {
         throw "the kyber skill itself was skipped, so /kyber would not use this clone; move $(Join-Path $skillsDir 'kyber') aside or rerun with -Force"
     }
@@ -190,8 +234,8 @@ function Install-KyberSkills {
     }
 
     Write-Host ''
-    Write-Host 'Next: restart Cursor (or run Developer: Reload Window), then run /kyber setup.'
+    Write-Host 'Next: fully quit and reopen Cursor, start a new chat, and run /kyber setup.'
     Write-Host 'Update later with /kyber setup update, or rerun this script.'
 }
 
-Install-KyberSkills -NoPull ([bool]$NoPull) -Force ([bool]$Force) -RuleRepo $RuleRepo -ScriptRoot $PSScriptRoot
+Install-KyberSkills -NoPull ([bool]$NoPull) -Force ([bool]$Force) -Check ([bool]$Check) -RuleRepo $RuleRepo -ScriptRoot $PSScriptRoot

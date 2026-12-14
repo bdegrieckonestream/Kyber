@@ -209,3 +209,33 @@ def test_resync_command_per_platform(tmp_path: Path) -> None:
     assert unix[0] == "bash" and unix[1].endswith("install-skills.sh") and unix[-1] == "--no-pull"
     win = ki.resync_command(tmp_path, windows=True)  # pragma: allowlist secret
     assert win[-2].endswith("install-skills.ps1") and win[-1] == "-NoPull" and "Bypass" in win
+
+
+@pytest.mark.parametrize(("command", "rule_flag"), installers())
+def test_ends_with_a_check_of_what_cursor_reads(command, rule_flag, clone: Path, home: Path) -> None:
+    proc = capture(command(clone), env=env_for(home))
+    output = proc.stdout + proc.stderr
+    assert proc.returncode == 0, output
+    assert f"Checked {len(skills_in(clone))} skills" in output and ": 0 problems" in output
+    assert "NEW chat" in output and str(home / ".cursor" / "skills") in output
+
+
+@pytest.mark.parametrize(("command", "rule_flag"), installers())
+def test_check_mode_reports_a_skill_cursor_could_not_read(command, rule_flag, clone: Path, home: Path) -> None:
+    assert capture(command(clone), env=env_for(home)).returncode == 0
+    skills = home / ".cursor" / "skills"
+    (skills / "tdd" / "SKILL.md").write_text("no frontmatter here\n", encoding="utf-8")
+    skill = skills / "code-review" / "SKILL.md"
+    skill.write_text(skill.read_text(encoding="utf-8").replace("name: code-review", "name: code_review", 1), encoding="utf-8")
+    (skills / "grilling" / "SKILL.md").unlink()
+
+    before = (skills / "kyber" / ".kyber-managed").read_text()
+    proc = capture([*command(clone), *(["-Check"] if rule_flag == "-RuleRepo" else ["--check"])], env=env_for(home))
+    output = proc.stdout + proc.stderr
+    assert proc.returncode == 0, output
+    assert "tdd: SKILL.md has no frontmatter" in output
+    assert "code-review: frontmatter name doesn't match the folder" in output
+    assert "grilling:" in output and "is missing" in output
+    assert ": 3 problems" in output
+    assert (skills / "kyber" / ".kyber-managed").read_text() == before
+    assert not (skills / "grilling" / "SKILL.md").exists()

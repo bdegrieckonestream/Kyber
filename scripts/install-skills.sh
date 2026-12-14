@@ -2,7 +2,7 @@
 # Install or update Kyber without Cursor's plugin system (macOS, Linux).
 #
 #   gh api repos/bdegrieckonestream/kyber/contents/scripts/install-skills.sh -H "Accept: application/vnd.github.raw" | bash
-#   bash install-skills.sh [--no-pull] [--force] [--rule-repo DIR]
+#   bash install-skills.sh [--no-pull] [--force] [--rule-repo DIR] [--check]
 #
 # For setups where a team admin blocks plugin imports. Cursor loads skills from
 # ~/.cursor/skills with no plugin involved, so this keeps one full clone of
@@ -21,8 +21,13 @@
 # always-on rule (rules/kyber-start.mdc) is copied into one repo with --rule-repo.
 # Without it, start a task with /kyber.
 #
+# Every run ends by checking the copies the way Cursor reads them (SKILL.md in its
+# own folder, frontmatter with `name` matching the folder, a description of at
+# most 1024 characters) and printing the folder Cursor must see. --check does only
+# that, without pulling or copying.
+#
 # Options and environment: --no-pull (KYBER_NO_PULL=1) skips the pull;
-# --force (KYBER_FORCE=1); --rule-repo DIR (KYBER_RULE_REPO); KYBER_CLONE (clone
+# --force (KYBER_FORCE=1); --check (KYBER_CHECK=1); --rule-repo DIR (KYBER_RULE_REPO); KYBER_CLONE (clone
 # folder); KYBER_SKILLS_DIR (default ~/.cursor/skills); KYBER_REPO (owner/name,
 # default bdegrieckonestream/kyber); KYBER_REPO_URL (clone URL; wins);
 # KYBER_HOME (default ~/.kyber).
@@ -34,11 +39,13 @@ skills_dir="${KYBER_SKILLS_DIR:-$HOME/.cursor/skills}"
 no_pull="${KYBER_NO_PULL:-}"
 force="${KYBER_FORCE:-}"
 rule_repo="${KYBER_RULE_REPO:-}"
+check="${KYBER_CHECK:-}"
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --no-pull) no_pull=1 ;;
     --force) force=1 ;;
+    --check) check=1 ;;
     --rule-repo) shift; rule_repo="${1:-}" ;;
     *) printf 'error: unknown option %s\n' "$1" >&2; exit 1 ;;
   esac
@@ -55,6 +62,28 @@ version_of() {
 
 command -v git >/dev/null 2>&1 || die "git is not installed"
 
+# Reads each copy the way Cursor's docs say it does. Warnings only; Cursor still
+# loads a skill that is over a limit.
+check_installed() {
+  local problems=0 checked=0 crlf=0 name f fm fmname desc
+  for name in "$@"; do
+    f="$skills_dir/$name/SKILL.md"
+    if [ ! -f "$f" ]; then warn "$name: $f is missing"; problems=$((problems + 1)); continue; fi
+    checked=$((checked + 1))
+    if grep -q $'\r' "$f"; then crlf=$((crlf + 1)); fi
+    if [ "$(head -c 3 "$f" | od -An -tx1 | tr -d ' \n')" = "efbbbf" ]; then warn "$name: SKILL.md starts with a byte order mark"; problems=$((problems + 1)); fi
+    if [ "$(head -n 1 "$f" | tr -d '\r\357\273\277')" != "---" ]; then warn "$name: SKILL.md has no frontmatter between --- lines"; problems=$((problems + 1)); continue; fi
+    fm="$(tr -d '\r' < "$f" | awk 'NR == 1 { next } /^---$/ { exit } { print }')"
+    fmname="$(printf '%s\n' "$fm" | sed -n 's/^name:[[:space:]]*//p' | head -n 1 | sed "s/^[\"']//; s/[\"']\$//")"
+    desc="$(printf '%s\n' "$fm" | sed -n 's/^description:[[:space:]]*//p' | head -n 1)"
+    if [ "$fmname" != "$name" ]; then warn "$name: frontmatter name doesn't match the folder"; problems=$((problems + 1)); fi
+    if [ -z "$desc" ]; then warn "$name: frontmatter has no description"; problems=$((problems + 1))
+    elif [ "${#desc}" -gt 1026 ]; then warn "$name: description is over 1024 characters"; problems=$((problems + 1)); fi
+  done
+  say "Checked $checked skills in $skills_dir: $problems problems; $crlf use CRLF line endings"
+  say "Cursor reads user skills from $skills_dir (one folder per skill, each with SKILL.md). Skills are listed when a chat starts: fully quit Cursor, reopen it, start a NEW chat, then type /kyber. Customize > Skills > User shows what Cursor found."
+}
+
 # The clone: the one this script sits in, else KYBER_CLONE, else ~/.kyber/kyber.
 here=""
 if [ -n "${BASH_SOURCE[0]:-}" ] && [ -f "${BASH_SOURCE[0]}" ]; then
@@ -67,6 +96,15 @@ elif [ -n "$here" ]; then
   clone="$here"
 else
   clone="$kyber_home/kyber"
+fi
+
+if [ -n "$check" ]; then
+  [ -d "$clone/skills" ] || die "$clone is not a Kyber clone; nothing to check"
+  names=()
+  for src in "$clone"/skills/*/; do [ -f "$src/SKILL.md" ] && names+=("$(basename "$src")"); done
+  check_installed "${names[@]}"
+  if [ -f "$skills_dir/kyber/.plugin-root" ]; then say "kyber's .plugin-root names $(cat "$skills_dir/kyber/.plugin-root")"; else warn "$skills_dir/kyber/.plugin-root is missing; rerun the script without --check"; fi
+  exit 0
 fi
 
 if [ -d "$clone/.git" ]; then
@@ -139,6 +177,9 @@ for dest in "$skills_dir"/*/; do
 done
 
 say "Copied $installed skills into $skills_dir (kyber $version, $commit); skipped $skipped, removed $removed no longer shipped"
+names=()
+for src in "$clone"/skills/*/; do [ -f "$src/SKILL.md" ] && names+=("$(basename "$src")"); done
+check_installed "${names[@]}"
 if [ "$skipped" -gt 0 ] && [ ! -f "$skills_dir/kyber/.kyber-managed" ]; then
   die "the kyber skill itself was skipped, so /kyber would not use this clone; move $skills_dir/kyber aside or rerun with --force"
 fi
@@ -173,5 +214,5 @@ if [ ! -f "$kyber_home/config.json" ]; then
 fi
 
 say ""
-say "Next: restart Cursor (or run Developer: Reload Window), then run /kyber setup."
+say "Next: fully quit and reopen Cursor, start a new chat, and run /kyber setup."
 say "Update later with /kyber setup update, or rerun this script."

@@ -176,6 +176,22 @@ Cursor documents rules in two places only, a repo's `.cursor/rules` and the user
 
 Limits of this route: copied skills are yours alone, not the team's, and Cloud Agents don't see `~/.cursor/skills` unless **Sync Skills for Cloud Agents** is on and your admin allows it. `KYBER_CLONE`, `KYBER_SKILLS_DIR`, `KYBER_REPO`, `KYBER_REPO_URL` and `KYBER_HOME` change where things go; the comments at the top of each script list them. The plugin route above is unchanged, and both can't be on at once.
 
+If `/kyber` doesn't show up after the install, check in this order:
+
+1. **Fresh start.** Cursor lists skills when a chat starts. Fully quit it (**File > Exit**, not just closing the window), reopen it, start a **new** chat, and type `/kyber`. A chat that was open before the install never sees the skills; **Developer: Reload Window** helps only when `/` stays empty.
+2. **Is it discovered?** Open **Customize > Skills** and look under **User** for `kyber` and the other copied skills. Missing there means a discovery problem (steps 3 to 5); present there but not in the `/` menu means a chat that predates the skills (step 1). A yellow warning icon only flags a limit and doesn't unload the skill.
+3. **Is it where Cursor looks?** Run the script's check, which reads every copy the way Cursor's docs say it does and prints the folder:
+
+   ```powershell
+   git -C "$env:USERPROFILE\.kyber\kyber" pull --ff-only
+   powershell -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\.kyber\kyber\scripts\install-skills.ps1" -Check
+   ```
+
+   The folder must be `%USERPROFILE%\.cursor\skills` with one folder per skill, each holding `SKILL.md`. On macOS and Linux, `bash scripts/install-skills.sh --check`.
+4. **Which window?** Cursor reads user skills from the machine the agent runs on. A window on a WSL folder, a Remote SSH window and Cloud Agents all read their own home folder, not `C:\Users\<you>\.cursor\skills`. Run the script inside WSL (or the remote machine) as well, or put the skills in the repo's `.cursor/skills`.
+5. **Settings.** **Settings > Rules, Skills, Subagents > Include third-party Plugins, Skills, and other configs** controls only the compatibility folders (`~/.claude/skills`, `~/.codex/skills`), not `~/.cursor/skills` or `~/.agents/skills`; leave it as it is. Cursor documents no admin switch for personal skills, but a managed policy file (for example `.cursor/mdm.json`) or the Output panel's Cursor channel may show one. Allow Local Plugin Imports, the switch behind the plugin route, doesn't apply to skills.
+6. **Another folder.** `~/.agents/skills` is also a user folder Cursor reads. To test it, set `KYBER_SKILLS_DIR` to it, rerun the script, and delete the copies in `~/.cursor/skills` (Cursor lists a skill found in two folders twice).
+
 ## Configuration
 
 `config/defaults.json` ships the defaults. `config/schema.json` describes the shape. Per-user overrides live outside the repo in `~/.kyber/config.json` (or `$KYBER_HOME/config.json`) and merge over the defaults: objects key by key, while lists and values replace. `/kyber setup` writes that file; `python3 skills/kyber/scripts/kyber_config.py resolve` prints what a run will use.

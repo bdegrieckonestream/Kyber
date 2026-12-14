@@ -2,6 +2,14 @@
 
 One section per plugin release, one line per item bump. Plugin versions follow SemVer: major for a router or `config/schema.json` `schemaVersion` change, minor for a new or changed playbook or a new skill, patch for small skill fixes.
 
+## 0.13.1
+
+Install-skills diagnostics. Ben's `/kyber` didn't appear after a clean copy, and nothing told him why. No skill or playbook changed.
+
+- `scripts/install-skills.ps1`, `scripts/install-skills.sh`: every run ends by checking the copies the way Cursor's docs say it reads them (SKILL.md in its own folder, `name` equal to the folder, a description of at most 1024 characters, no byte order mark) and prints the folder and the fresh-start steps (fully quit, reopen, new chat). `-Check` / `--check` (`KYBER_CHECK=1`) does only that, without pulling or copying.
+- `README.md`: "If `/kyber` doesn't show up after the install", a short ordered list: fresh start, Customize > Skills, the check, which window (WSL, SSH, Cloud Agents), settings, `~/.agents/skills`.
+- `tests/test_install_skills.py`: the check passes after an install and reports a skill without frontmatter, a name that doesn't match its folder, and a missing file.
+
 ## 0.13.0
 
 Kyber without the plugin system, for teams whose admin blocks plugin imports. `scripts/install-skills.ps1` and `scripts/install-skills.sh` keep one full clone and copy the skills into `~/.cursor/skills`, where Cursor loads them on its own. The plugin route is unchanged.
