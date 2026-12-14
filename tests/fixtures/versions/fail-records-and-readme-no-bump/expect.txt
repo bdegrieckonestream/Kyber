@@ -1,0 +1,1 @@
+version 0.3.0 is not above base 0.3.0; this change needs a patch bump

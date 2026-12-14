@@ -20,6 +20,10 @@ _Avoid_: Task, stage
 One pass of a **Playbook** on a single task, from routing to **Proof**.
 _Avoid_: Session, execution, job
 
+**Run record**:
+The timed account of one **Run**: each **Step**'s start, end and attempts, each **Checkpoint**'s outcome, and the skills used. Its summary becomes the **Usage record**.
+_Avoid_: Run log, trace, transcript
+
 **Proof**:
 Evidence at the end of a **Run** that the result works.
 _Avoid_: Verification output, sign-off

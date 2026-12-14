@@ -35,6 +35,14 @@ jobs:
       - name: Playbooks have no human branching and valid checkpoints
         run: python scripts/check_playbooks.py
 
+      - name: Feedback entries and usage files match their formats; usage is append-only
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            python scripts/check_records.py --base "origin/${{ github.base_ref }}"
+          else
+            python scripts/check_records.py
+          fi
+
       - name: Item versions, plugin SemVer bump and CHANGELOG match the diff
         if: github.event_name == 'pull_request'
         run: python scripts/check_versions.py --base "origin/${{ github.base_ref }}"

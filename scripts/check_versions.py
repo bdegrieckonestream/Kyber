@@ -13,6 +13,8 @@ Compares HEAD with its merge base against --base (design section 8):
    - minor: an added, removed or changed playbook, an added or removed skill
      or extension skill, any other `config/schema.json` change;
    - patch: a changed skill or extension skill, or any change outside items.
+   Records (feedback/ and usage/) are data, not plugin behavior: a change
+   that touches only records needs no bump and no CHANGELOG section.
    While the base is below 1.0.0, a minor bump satisfies a major requirement
    (SemVer 0.y.z: breaking changes bump the minor).
 3. `CHANGELOG.md` has a `## <new version>` section with one line per changed
@@ -49,6 +51,7 @@ from kyber_items import (
 PLUGIN_JSON = ".cursor-plugin/plugin.json"
 CHANGELOG = "CHANGELOG.md"
 SCHEMA = "config/schema.json"
+RECORDS = ("feedback/", "usage/")
 
 PATCH, MINOR, MAJOR = 1, 2, 3
 LEVEL_NAMES = {0: "none", PATCH: "patch", MINOR: "minor", MAJOR: "major"}
@@ -242,9 +245,12 @@ def check(repo: Path, base_ref: str) -> Report:
             report.need(MAJOR, f"{SCHEMA} schemaVersion {old} → {new}")
         else:
             report.need(MINOR, f"{SCHEMA} changed")
-    other = [p for p in changed if item_for_path(p) is None and p != SCHEMA]
+    other = [p for p in changed if item_for_path(p) is None and p != SCHEMA and not p.startswith(RECORDS)]
     if other:
         report.need(PATCH, f"{len(other)} non-item file(s) changed")
+    if not report.requirements and not report.errors:
+        print(f"check_versions: {len(changed)} changed file(s), records only, no bump needed")
+        return report
 
     base_version, head_version = plugin_version(git.show(base, PLUGIN_JSON)), plugin_version(git.show(head, PLUGIN_JSON))
     old, new = parse_semver(base_version), parse_semver(head_version)

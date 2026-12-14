@@ -2,6 +2,19 @@
 
 One section per plugin release, one line per item bump. Plugin versions follow SemVer: major for a router or `config/schema.json` `schemaVersion` change, minor for a new or changed playbook or a new skill, patch for small skill fixes.
 
+## 0.5.0
+
+Run records and feedback capture (phase 4). Kyber's own router files carry the wiring; no vendored file changes.
+
+- skill `kyber` v1 → v2: every run keeps a run record (step start, end and retries, checkpoint outcomes, skills and extensions used) through `scripts/kyber_run.py`, and `finish` appends a usage line and prints the record as Markdown for the PR. Each checkpoint is recorded as `approved`, `changed`, `rejected` or `passed`; the pr stop asks one "anything to change about how this run went?" question. `/kyber feedback <note>` writes a feedback entry with a category, severity, and the fields the category needs. Agents (router and workers, via `worker.md`) self-report slow steps and bottlenecks on their own judgment, with no fixed time limit, folding repeats into existing entries; self-reports never stop a run.
+- `skills/kyber/scripts/kyber_run.py`: `start`, `use`, `step`, `checkpoint`, `finish`, `show`, `feedback`, `update`. Run records live in `~/.kyber/runs/`; usage and feedback go to the plugin clone's `usage/` and `feedback/`, else `~/.kyber/records/`. Standard library only.
+- `skills/kyber/scripts/kyber_records.py`: the feedback entry and usage line formats and their validation, shared by the writer and CI.
+- `feedback/`: README with the format (fixed categories, catch stage vs earliest possible catch stage, the slow-things shape of cost, measured or suspected cause, fix target and expected savings), seeded with 43 entries converted from Ben's ADLC `SLOW-THINGS.md` (items 1 to 36) and `FEEDBACK.md` (F-001 to F-007).
+- `usage/`: README with the monthly append-only table format. No usage lines yet.
+- `scripts/check_records.py`: CI checks every feedback entry and usage file, and on pull requests that usage files only grow.
+- `scripts/check_versions.py`: a change that touches only `feedback/` and `usage/` needs no plugin bump or CHANGELOG section.
+- `AGENTS.md`: glossary adds Run record.
+
 ## 0.4.0
 
 The `/kyber` router (phase 3). It runs on `poteto-mode` without editing it: Kyber's rules sit on top and win where they differ.
