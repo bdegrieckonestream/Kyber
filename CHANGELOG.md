@@ -2,6 +2,14 @@
 
 One section per plugin release, one line per item bump. Plugin versions follow SemVer: major for a router or `config/schema.json` `schemaVersion` change, minor for a new or changed playbook or a new skill, patch for small skill fixes.
 
+## 0.13.2
+
+The router skill fits Cursor's skill size limit. Cursor flags a skill body over about 5,000 tokens with a "Too long" badge in Customize > Skills (the description limit is 1,024 characters). Of Kyber's 56 skills only `kyber` was over: about 5,200 tokens. No skill description was near the description limit (the longest is 527 characters).
+
+- skill `kyber-help` v2: points at the folder `<kyber>/.plugin-root` names when it finds the plugin root (see 0.13.0).
+- skill `kyber` v10 (from v8 on main): the plugin root can also come from `<kyber>/.plugin-root` (0.13.0). Setup and Update moved to `references/setup.md`, and the `/kyber feedback` steps to `references/feedback.md`, both in the skill folder and read on demand; the body drops to about 3,800 tokens. Nothing else changed in how a run works.
+- `scripts/check_items.py`: fails a skill whose `name` is over 64 characters, `description` over 1024, or body over an estimated 4,500 tokens; `tests/test_checks.py` covers each. `README.md` lists the check.
+
 ## 0.13.1
 
 Install-skills diagnostics. Ben's `/kyber` didn't appear after a clean copy, and nothing told him why. No skill or playbook changed.
