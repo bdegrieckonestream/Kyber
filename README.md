@@ -189,8 +189,8 @@ If `/kyber` doesn't show up after the install, check in this order:
 
    The folder must be `%USERPROFILE%\.cursor\skills` with one folder per skill, each holding `SKILL.md`. On macOS and Linux, `bash scripts/install-skills.sh --check`.
 4. **Which window?** Cursor reads user skills from the machine the agent runs on. A window on a WSL folder, a Remote SSH window and Cloud Agents all read their own home folder, not `C:\Users\<you>\.cursor\skills`. Run the script inside WSL (or the remote machine) as well, or put the skills in the repo's `.cursor/skills`.
-5. **Settings.** **Settings > Rules, Skills, Subagents > Include third-party Plugins, Skills, and other configs** controls only the compatibility folders (`~/.claude/skills`, `~/.codex/skills`), not `~/.cursor/skills` or `~/.agents/skills`; leave it as it is. Cursor documents no admin switch for personal skills, but a managed policy file (for example `.cursor/mdm.json`) or the Output panel's Cursor channel may show one. Allow Local Plugin Imports, the switch behind the plugin route, doesn't apply to skills.
-6. **Another folder.** `~/.agents/skills` is also a user folder Cursor reads. To test it, set `KYBER_SKILLS_DIR` to it, rerun the script, and delete the copies in `~/.cursor/skills` (Cursor lists a skill found in two folders twice).
+5. **Settings.** **Settings > Rules, Skills, Subagents > Include third-party Plugins, Skills, and other configs** turns off Cursor's reads of the Claude and Codex folders (`~/.claude/skills`, `~/.codex/skills`), and Cursor staff have said it covers `.agents` too; it doesn't affect `~/.cursor/skills`. Cursor documents no admin switch for personal skills (Allow Local Plugin Imports is a plugin setting), but a managed policy file such as `.cursor/mdm.json` could apply one; the Output panel's Cursor channel may show it.
+6. **Another folder.** `~/.agents/skills` is also a user folder Cursor reads. To test it, set `KYBER_SKILLS_DIR` to it, rerun the script, and delete the copies in `~/.cursor/skills` (Cursor lists a skill found in two folders twice). If the toggle in step 5 is off, this folder may be skipped too.
 
 ## Configuration
 
