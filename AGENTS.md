@@ -28,6 +28,10 @@ _Avoid_: Run log, trace, transcript
 Evidence at the end of a **Run** that the result works.
 _Avoid_: Verification output, sign-off
 
+**RED review gate**:
+The review of a **Run**'s failing acceptance tests against its acceptance criteria, by an agent that didn't write them, after which those tests are frozen.
+_Avoid_: Test gate, red check
+
 **Checkpoint**:
 A point in a **Playbook** where the **Run** may stop for the user before continuing.
 _Avoid_: Gate, approval step, pause

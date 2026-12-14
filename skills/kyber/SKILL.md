@@ -2,7 +2,7 @@
 name: kyber
 description: "Kyber's front door. Routes a task to a playbook, resolves Kyber's config (check-in level, disabled items, model roles, team layers, slots, extension skills), runs the steps, proves the result, and records the run (step timing, usage line, feedback). Use for /kyber, /kyber <task>, /kyber setup, /kyber setup update, /kyber feedback <note>, or starting any task in a repo that uses Kyber."
 metadata:
-  kyber-version: "5"
+  kyber-version: "6"
   origin: kyber
 ---
 
@@ -17,15 +17,28 @@ This file's folder is `<kyber>`: put its absolute path wherever this file says `
 1. **Resolve config.** List the model slugs your `Task` tool accepts (its `model` parameter) into a temp file, one per line, then run `python3 <kyber>/scripts/kyber_config.py resolve --available <file>`. Leave out `--available` only when you can't list them. Exit 2 means the merged config (`config/defaults.json`, the team layers' config, and `~/.kyber/config.json`) is invalid: show the error, point to `/kyber setup`, and stop. Otherwise keep the printed block; it is the **run block**, and it holds the check-in level, disabled items, settings, records folder, team layers, resolved model roles, slots and extensions for this run. Show its `# warning` lines to the user once.
 2. **Personal router rules.** If the run block's extensions list `kyber`, read that file now. Its rules take precedence over this file.
 3. **Load poteto-mode.** Read `<kyber>/../poteto-mode/SKILL.md` in full and follow it. Where it and this file differ, this file wins.
-4. **Route.** Pick the playbook per poteto-mode's Playbooks section. A playbook in the run block's disabled playbooks doesn't exist for routing, and neither does a disabled skill. Never ask the user which playbook or skill to use.
+4. **Route.** Kyber's own playbooks come first (see **Playbooks**); when none fits, pick the playbook per poteto-mode's Playbooks section. A playbook in the run block's disabled playbooks doesn't exist for routing, and neither does a disabled skill. Never ask the user which playbook or skill to use.
 5. **Start the run record** (below) and add its `run: <id>` line to the run block.
 6. **Copy the steps into the todo list**, tagged with checkpoints (below), then run them, timing each one.
 7. **Branch.** Before the first edit, fetch the base branch (the run block's `git.baseBranch`, else the repo's default branch) and create the run's branch from it. The name comes from the personal router rules when they set one, else the `branch-naming` slot (see **Slots**).
 8. **Finish the run record** after the last step, or when the run stops for good.
 
+### Playbooks
+
+Kyber's day-one playbooks live in `<kyber>/playbooks/<name>/PLAYBOOK.md`. Each one runs on a poteto-mode playbook or skill and replaces its numbered steps:
+
+| Task | Playbook | Runs on |
+| --- | --- | --- |
+| Something is broken: a bug ticket, an error, a regression | `fix-bug` | poteto-mode Bug fix, `diagnosing-bugs` |
+| A small feature or one ticket, shipping as one PR from one repo | `small-feature` | poteto-mode Feature, `tdd` with the RED review gate |
+| Review a PR or branch this run didn't write | `review-code` | `code-review` |
+| Write or open the PR for finished work | `open-pr` | poteto-mode Opening a PR, `pr` |
+
+A task that fits one of these goes there, even when a poteto-mode playbook also fits. When one is disabled, route as if it didn't exist; poteto-mode's playbook for the task takes over. Wherever any playbook says to run **Opening a PR**, run `open-pr` instead, unless `open-pr` is disabled. The playbooks reach tickets and UI proof only through the `ticket-tracker` and `ui-proof` slots.
+
 ### Paths
 
-Vendored playbooks moved from `playbooks/<name>.md` to `playbooks/<name>/PLAYBOOK.md`. Any `playbooks/<name>.md` in vendored text, poteto-mode's own Playbooks section included, means `<kyber>/../poteto-mode/playbooks/<name>/PLAYBOOK.md`.
+Vendored playbooks moved from `playbooks/<name>.md` to `playbooks/<name>/PLAYBOOK.md`. Any `playbooks/<name>.md` in vendored text or in Kyber's playbooks, poteto-mode's own Playbooks section included, means `<kyber>/../poteto-mode/playbooks/<name>/PLAYBOOK.md`.
 
 ## Checkpoints
 

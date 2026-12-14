@@ -2,6 +2,21 @@
 
 One section per plugin release, one line per item bump. Plugin versions follow SemVer: major for a router or `config/schema.json` `schemaVersion` change, minor for a new or changed playbook or a new skill, patch for small skill fixes.
 
+## 0.9.0
+
+Day-one playbooks with proof (phase 6). Kyber's own playbooks run on vendored playbooks and skills, which stay unedited, and reach team capabilities only through slots ([ADR-0006](docs/adr/0006-generic-base-with-team-and-personal-layers.md)).
+
+- skill `kyber` v5 → v6: routes to Kyber's playbooks in `skills/kyber/playbooks/` before poteto-mode's, falling back to poteto-mode's when one is disabled. Every "run Opening a PR" in any playbook runs `open-pr`. The playbooks reach tickets and UI proof only through the `ticket-tracker` and `ui-proof` slots.
+- playbook `fix-bug` v1: added. poteto-mode Bug fix with Matt's `diagnosing-bugs` phases: the ticket through `ticket-tracker`, a feedback loop that goes red on the bug, ranked hypotheses at the design checkpoint, a regression test only when cheap (pstack's skip rule), proof on the same surface on the rebased branch with `ui-proof` for browser changes, and `open-pr`.
+- playbook `small-feature` v1: added. poteto-mode Feature at one-PR size: the ticket through `ticket-tracker`, `architect`, seams and one failing acceptance test per criterion through the RED review gate, frozen tests, build, proof with one passing test or live check per criterion, and `open-pr`.
+- playbook `review-code` v1: added. Reviews a PR the run didn't write with `code-review`: pins the fixed point and the spec (`ticket-tracker` or a `docs-layout` spec file), runs the repo's checks on the PR head, requires evidence per finding, and stops before posting one `COMMENT` review at every check-in level.
+- playbook `open-pr` v1: added. Replaces poteto-mode Opening a PR: `no-comments` instead of `/deslop`, checks re-run on the final branch, body from the resolved `pr` skill (and the repo's validator when one is named), one pr form, a PR against `git.baseBranch` that is a draft when `pr.draft` is on, a pending `ui-proof` run after it opens, and the run record as a PR comment.
+- skill `diagnosing-bugs` v1: added. Vendored verbatim from `mattpocock/skills@26fa27a`.
+- extension `base/tdd` v1: added. The seams `tdd` confirms with the user are settled at the run's build checkpoint. In `small-feature` and the build playbook only: one failing acceptance test per criterion, a fresh-context RED review against the criteria (two rounds at most), a frozen `test: RED` commit, and proof that frozen tests didn't change.
+- extension `base/code-review` v1: added. The fixed point defaults to the merge base with the PR's base (else `git.baseBranch`), the spec comes from the `ticket-tracker` slot or a `docs-layout` spec file, every finding quotes its hunk and names its evidence, and findings are numbered and marked blocking or non-blocking.
+- `scripts/check_items.py`: a playbook name is used by one router only, since `disabled.playbooks` and CHANGELOG lines name playbooks without their router.
+- `AGENTS.md`: glossary adds RED review gate.
+
 ## 0.8.0
 
 One-step install and update. A script clones Kyber into Cursor's local plugin folder (or pulls it), and `/kyber setup` can update Kyber and add a team layer.

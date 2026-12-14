@@ -1,7 +1,7 @@
 {
   "name": "kyber",
   "displayName": "kyber",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "One front door for agent work: route a task to a playbook, run its steps, prove the result.",
   "author": { "name": "Ben DeGrieck" },
   "license": "MIT",

@@ -15,7 +15,9 @@ Rules (design section 8):
   `upstream-commit` (full 40-character SHA) are present;
 - kyber items carry no upstream-* keys;
 - `upstream-name`, when present, differs from `name` (it records a rename);
-- playbooks use the folder layout playbooks/<name>/PLAYBOOK.md;
+- playbooks use the folder layout playbooks/<name>/PLAYBOOK.md, and a
+  playbook name is used by one router only, since `disabled.playbooks` and
+  CHANGELOG lines name playbooks without their router;
 - an extension skill lives at extensions/base/<base>/SKILL.md, has
   `metadata.extends` equal to <base>, naming a skill in skills/, and origin
   kyber.
@@ -129,6 +131,18 @@ def flat_playbooks(root: Path) -> list[str]:
     )
 
 
+def duplicate_playbooks(items: list[ItemRef]) -> list[str]:
+    folders: dict[str, list[str]] = {}
+    for item in items:
+        if item.kind == PLAYBOOK:
+            folders.setdefault(item.name, []).append(item.folder)
+    return [
+        f"playbook name {name!r} is used by more than one router: {', '.join(paths)}; rename one"
+        for name, paths in sorted(folders.items())
+        if len(paths) > 1
+    ]
+
+
 def run(root: Path) -> list[str]:
     problems: list[str] = []
     items = discover(root)
@@ -137,6 +151,7 @@ def run(root: Path) -> list[str]:
             problems.append(f"{item.entry}: {error}")
     for path in flat_playbooks(root):
         problems.append(f"{path}: playbooks must live in their own folder as playbooks/<name>/PLAYBOOK.md")
+    problems += duplicate_playbooks(items)
     count = {kind: sum(1 for i in items if i.kind == kind) for kind in (SKILL, PLAYBOOK, EXTENSION)}
     print(
         f"check_items: {count[SKILL]} skills, {count[PLAYBOOK]} playbooks, "
