@@ -66,7 +66,7 @@ A separate PR in onestream-developer, not part of the Kyber base PR:
 ```bash
 cd <onestream-developer>
 git checkout -b <branch>
-git --git-dir=<kyber>/.git archive cursor/kyber-onestream-seed-b343 onestream-developer-kyber \
+git --git-dir=<kyber>/.git archive cursor/onestream-layer-seed-b343 onestream-developer-kyber \
   | tar -x --strip-components=1 --one-top-level=kyber
 git --git-dir=<kyber>/.git archive 06ed92b feedback | tar -x -C kyber/records
 rm kyber/records/feedback/README.md
