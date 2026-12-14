@@ -1,0 +1,85 @@
+# AGENTS.md
+
+## Domain terms
+
+### Running work
+
+**Router**:
+Kyber's single front door: it takes a task and picks the **Playbook** for it.
+_Avoid_: Dispatcher, entry skill
+
+**Playbook**:
+An ordered set of **Steps** for one task type, ending in **Proof**.
+_Avoid_: Workflow, recipe, mode
+
+**Step**:
+One unit of work in a **Playbook**, carried into the todo list of a **Run**.
+_Avoid_: Task, stage
+
+**Run**:
+One pass of a **Playbook** on a single task, from routing to **Proof**.
+_Avoid_: Session, execution, job
+
+**Proof**:
+Evidence at the end of a **Run** that the result works.
+_Avoid_: Verification output, sign-off
+
+**Checkpoint**:
+A point in a **Playbook** where the **Run** may stop for Ben before continuing.
+_Avoid_: Gate, approval step, pause
+
+**Check-in level**:
+How many **Checkpoints** actually stop a **Run** for Ben.
+_Avoid_: Autonomy setting, interaction mode
+
+### Feedback
+
+**Shift left**:
+The principle that an issue should be caught at the earliest possible point in a **Run**, not in QA or production.
+_Avoid_: Fail fast, early testing
+
+**Feedback entry**:
+One recorded observation about a **Run**, written by Ben or by an agent, of what went wrong or right.
+_Avoid_: Note, issue, complaint, lesson
+
+**Feedback category**:
+The single kind a **Feedback entry** belongs to, chosen from a fixed set.
+_Avoid_: Tag, label, type
+
+**Catch stage**:
+The point at which an issue was found, from inside the **Run** through PR review and QA to production.
+_Avoid_: Detection phase, found-in
+
+**Principle drift**:
+A **Run** departing from one of Kyber's stated principles.
+_Avoid_: Process violation, rule break
+
+**Bottleneck**:
+A delay caused by infrastructure outside Kyber, such as a missing ready sim on a cloud agent.
+_Avoid_: Blocker, slowness
+
+**Retro**:
+The **Playbook** that turns open **Feedback entries** into proposed changes to Kyber for Ben to approve.
+_Avoid_: Review, post-mortem, learn loop
+
+**Usage record**:
+A one-line record of which **Playbook** and skills a **Run** used.
+_Avoid_: Telemetry, analytics, log
+
+### Skills
+
+**Personal style**:
+A coding preference of Ben's that applies only where the repo's own rules allow it.
+_Avoid_: House style, personal rule
+
+**Deprecated**:
+A skill marked as replaced or unused; it stays in Kyber until Ben decides to remove it.
+_Avoid_: Retired, obsolete, legacy
+
+**Extension skill**:
+A skill that names a base skill, uses it unchanged, and adds rules that take precedence over it.
+_Avoid_: Addendum, local addendum, override, wrapper, plugin
+
+**Opt-in skill**:
+A skill Kyber ships but no **Playbook** calls by default; it runs only when asked for.
+_Avoid_: Optional skill, extra
