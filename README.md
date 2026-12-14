@@ -4,7 +4,13 @@ kyber is a Cursor plugin that gives agent work one front door. Type `/kyber <tas
 
 ## Status
 
-Version `0.2.0` adds pstack, vendored verbatim from `cursor/plugins@69cc683`: the `poteto-mode` router with its 22 playbooks under `skills/poteto-mode/playbooks/`, and the 39 skills they use. The `/kyber` router, feedback capture and Matt Pocock's skills arrive in later phases; see `CHANGELOG.md`.
+Version `0.2.0` added pstack, vendored verbatim from `cursor/plugins@69cc683`: the `poteto-mode` router with its 22 playbooks under `skills/poteto-mode/playbooks/`, and the 39 skills they use. Version `0.3.0` adds Matt Pocock's skills, vendored verbatim, and the team extension skills on top of them. The `/kyber` router, feedback capture and the agents arrive in later phases; see `CHANGELOG.md`.
+
+## Skills and extensions
+
+`skills/<name>/SKILL.md` holds vendored skills. Their text is upstream's, unedited; the frontmatter `metadata` records `origin`, `upstream-repo`, `upstream-path` and the full `upstream-commit`.
+
+`extensions/<owner>/<base-skill>/SKILL.md` holds extension skills, the only way to customize a vendored skill. Each one names its base skill, uses it unchanged, and adds rules that take precedence. Owner is `kyber` for team extensions and a person's handle for personal ones. Extensions sit outside `skills/`, so Cursor doesn't load them on their own; the router swaps one in when its base skill fires. Team extensions today: `pr`, `domain-modeling`, `grill-with-docs`, `to-spec`, `to-tickets`.
 
 ## Install locally
 
@@ -46,7 +52,7 @@ A `schemaVersion` change is a plugin major version bump.
 
 | Script | Fails when |
 | --- | --- |
-| `scripts/check_items.py` | A `SKILL.md` or `PLAYBOOK.md` lacks frontmatter `name` (equal to its folder), `description`, or `metadata` with a quoted `kyber-version`, a known `origin`, and, unless `origin: personal`, `upstream-repo`, `upstream-path` and a full `upstream-commit` SHA. Also fails on flat `playbooks/<name>.md` files |
+| `scripts/check_items.py` | A `SKILL.md` or `PLAYBOOK.md` lacks frontmatter `name` (equal to its folder), `description`, or `metadata` with a quoted `kyber-version`, a known `origin` (kyber's metadata keys must be strings; other upstream keys are left as written), and, unless `origin: personal`, `upstream-repo`, `upstream-path` and a full `upstream-commit` SHA. Also fails on flat `playbooks/<name>.md` files |
 | `scripts/check_versions.py` (pull requests) | A changed item keeps its `kyber-version`; `plugin.json` is not bumped by the required level; `CHANGELOG.md` has no section for the new version or no line per changed item; a playbook's body changed but its `description` did not, and its CHANGELOG line doesn't say `description still accurate` (upstream re-syncs, which change `upstream-commit`, are exempt) |
 | `scripts/check_playbooks.py` | A playbook or its `local-addendum.md` hands skill selection to a person ("ask the user which skill", "let the user choose", "offer the options"), or uses a checkpoint tag other than `[checkpoint: requirements|design|spec|build|verify|pr]` |
 
@@ -79,4 +85,4 @@ python scripts/check_versions.py --base origin/main   # after committing
 kyber vendors MIT-licensed work. The notices are in `licenses/`:
 
 - `licenses/pstack-MIT.txt`: pstack, Copyright (c) 2026 Lauren Tan
-- `licenses/mattpocock-MIT.txt`: Matt Pocock's skills, Copyright (c) 2026 Matt Pocock
+- `licenses/mattpocock-MIT.txt`: Matt Pocock's skills, Copyright (c) 2026 Matt Pocock. Identical to the `LICENSE` of `mattpocock/skills` at the pinned commit; it covers `codebase-design`, `code-review`, `domain-modeling`, `grilling`, `grill-with-docs`, `implement`, `implement-spec`, `improve-codebase-architecture`, `pr`, `tdd`, `to-spec` and `to-tickets`

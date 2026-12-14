@@ -4,7 +4,10 @@ Usage: python scripts/check_items.py [--root DIR]
 
 Rules (design section 8):
 - the file starts with YAML frontmatter holding `name` (equal to the folder
-  name), a non-empty `description` and a `metadata` mapping of strings;
+  name), a non-empty `description` and a `metadata` mapping;
+- kyber's metadata keys (kyber-version, origin, upstream-*) are strings;
+  other keys an upstream skill ships, such as a nested `credits` map, are
+  left as written;
 - `metadata.kyber-version` is a quoted positive integer, e.g. "1";
 - `metadata.origin` is pstack, matt, onestream-developer or personal;
 - unless origin is personal: `upstream-repo` (https URL), `upstream-path` and
@@ -26,6 +29,7 @@ from kyber_items import PLAYBOOK, FrontmatterError, ItemRef, discover, parse_fro
 ORIGINS = ("pstack", "matt", "onestream-developer", "personal")
 UPSTREAM_REQUIRED = ("upstream-repo", "upstream-path", "upstream-commit")
 UPSTREAM_KEYS = UPSTREAM_REQUIRED + ("upstream-name",)
+KYBER_KEYS = ("kyber-version", "origin") + UPSTREAM_KEYS
 SHA = re.compile(r"[0-9a-f]{40}")
 NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 
@@ -51,10 +55,10 @@ def check_item(root: Path, item: ItemRef) -> list[str]:
     if metadata is None:
         return errors + ["metadata is missing (needs kyber-version and origin)"]
     if not isinstance(metadata, dict):
-        return errors + ["metadata must be a mapping of string keys to string values"]
-    for key, value in metadata.items():
-        if not isinstance(value, str):
-            errors.append(f"metadata.{key} must be a quoted string, got {value!r}")
+        return errors + ["metadata must be a mapping"]
+    for key in KYBER_KEYS:
+        if key in metadata and not isinstance(metadata[key], str):
+            errors.append(f"metadata.{key} must be a quoted string, got {metadata[key]!r}")
 
     version = metadata.get("kyber-version")
     if version is None:

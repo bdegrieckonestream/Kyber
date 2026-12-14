@@ -1,0 +1,1 @@
+metadata.upstream-path must be a quoted string

@@ -2,6 +2,25 @@
 
 One section per plugin release, one line per item bump. Plugin versions follow SemVer: major for a router or `config/schema.json` `schemaVersion` change, minor for a new or changed playbook or a new skill, patch for small skill fixes.
 
+## 0.3.0
+
+Matt Pocock's skills, vendored verbatim from `mattpocock/skills@26fa27ad68141638ee4bc87a99b37dbca79a13da`. Only the frontmatter `metadata` gains kyber's provenance keys; every other file is byte-identical to upstream.
+
+- skill `codebase-design` v1: added.
+- skill `code-review` v1: added.
+- skill `domain-modeling` v1: added.
+- skill `grilling` v1: added.
+- skill `grill-with-docs` v1: added.
+- skill `implement` v1: added.
+- skill `implement-spec` v1: added.
+- skill `improve-codebase-architecture` v1: added.
+- skill `pr` v1: added.
+- skill `tdd` v1: added. Matt's `tdd` takes the name; pstack's `tdd` is not shipped.
+- skill `to-spec` v1: added.
+- skill `to-tickets` v1: added.
+- Team extension skills under `extensions/kyber/<base-skill>/SKILL.md`, each naming its base skill, using it unchanged and adding rules that take precedence: `pr` (draft PRs, the repo's PR template as the body, the offline PR validator in `scripts/`, the `os-test-ui` question for UI PRs), `domain-modeling` (glossary location, worklog, ADR format and index, linking rules), `grill-with-docs` (grill recorded in a worklog session, then promoted through the `domain-modeling` extension), `to-spec` (spec in the session's `docs/worklog/.../designs/`), `to-tickets` (publish to Jira through the `jira-batch-publish` add-on).
+- `scripts/check_items.py`: only kyber's own metadata keys must be strings, so upstream metadata such as `pr`'s nested `credits` map stays as written.
+
 ## 0.2.0
 
 - Vendor pstack verbatim from `cursor/plugins@69cc683`: the `poteto-mode` router with all 22 playbooks, and the skills the playbooks and router use. Text is unchanged apart from the added frontmatter `metadata` (and `name`/`description` on playbooks, which have none upstream). Upstream flat `playbooks/<name>.md` files move to `playbooks/<name>/PLAYBOOK.md`.
