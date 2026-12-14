@@ -32,6 +32,22 @@ _Avoid_: Verification output, sign-off
 The review of a **Run**'s failing acceptance tests against its acceptance criteria, by an agent that didn't write them, after which those tests are frozen.
 _Avoid_: Test gate, red check
 
+**Build playbook**:
+The one **Playbook** that builds a spec's tickets, or a queue of separate changes, with fresh workers and independent verification.
+_Avoid_: Autopilot, implementation run
+
+**Divergence review**:
+A fresh-context check of tickets or a plan against the spec they came from, before any code is written.
+_Avoid_: Plan review, spec audit
+
+**Decision trail**:
+The append-only log of why a **Run** made each decision, with a pointer to the evidence for each.
+_Avoid_: Audit log, run log, ledger
+
+**PR shape**:
+How a **Build playbook** run splits its work into pull requests: one per repo, stacked per ticket, or independent per ticket.
+_Avoid_: PR strategy, PR mode
+
 **Checkpoint**:
 A point in a **Playbook** where the **Run** may stop for the user before continuing.
 _Avoid_: Gate, approval step, pause

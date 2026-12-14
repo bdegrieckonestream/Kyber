@@ -2,7 +2,7 @@
 name: kyber
 description: "Kyber's front door. Routes a task to a playbook, resolves Kyber's config (check-in level, disabled items, model roles, team layers, slots, extension skills), runs the steps, proves the result, and records the run (step timing, usage line, feedback). Use for /kyber, /kyber <task>, /kyber setup, /kyber setup update, /kyber feedback <note>, or starting any task in a repo that uses Kyber."
 metadata:
-  kyber-version: "6"
+  kyber-version: "7"
   origin: kyber
 ---
 
@@ -25,7 +25,7 @@ This file's folder is `<kyber>`: put its absolute path wherever this file says `
 
 ### Playbooks
 
-Kyber's day-one playbooks live in `<kyber>/playbooks/<name>/PLAYBOOK.md`. Each one runs on a poteto-mode playbook or skill and replaces its numbered steps:
+Kyber's playbooks live in `<kyber>/playbooks/<name>/PLAYBOOK.md`. Each one runs on a poteto-mode playbook or skill and replaces its numbered steps:
 
 | Task | Playbook | Runs on |
 | --- | --- | --- |
@@ -33,8 +33,11 @@ Kyber's day-one playbooks live in `<kyber>/playbooks/<name>/PLAYBOOK.md`. Each o
 | A small feature or one ticket, shipping as one PR from one repo | `small-feature` | poteto-mode Feature, `tdd` with the RED review gate |
 | Review a PR or branch this run didn't write | `review-code` | `code-review` |
 | Write or open the PR for finished work | `open-pr` | poteto-mode Opening a PR, `pr` |
+| Build a spec's tickets, or ship a queue of separate changes, through workers | `build` | `implement-spec` through its extension, `divergence-review` |
 
 A task that fits one of these goes there, even when a poteto-mode playbook also fits. When one is disabled, route as if it didn't exist; poteto-mode's playbook for the task takes over. Wherever any playbook says to run **Opening a PR**, run `open-pr` instead, unless `open-pr` is disabled. The playbooks reach tickets and UI proof only through the `ticket-tracker` and `ui-proof` slots.
+
+`build` replaces poteto-mode's `autopilot-stack` and `autopilot-full`, which stay disabled; route a queue of separate PRs to `build`, never to them.
 
 ### Paths
 

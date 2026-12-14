@@ -2,6 +2,16 @@
 
 One section per plugin release, one line per item bump. Plugin versions follow SemVer: major for a router or `config/schema.json` `schemaVersion` change, minor for a new or changed playbook or a new skill, patch for small skill fixes.
 
+## 0.10.0
+
+The build playbook (phase 8, ADR-0005). One playbook builds a spec's tickets, or a queue of separate changes, on Matt's `implement-spec`, through the base settings and slots only ([ADR-0006](docs/adr/0006-generic-base-with-team-and-personal-layers.md)).
+
+- skill `kyber` v6 → v7: routes a spec's tickets, or a queue of separate PRs, to `build`, which replaces poteto-mode's `autopilot-stack` and `autopilot-full` (they stay disabled).
+- playbook `build` v1: added. Requirements, plan the run (spec checkpoint), `divergence-review`, explore, prepare, build the frontier, review and fix, independent verify, open the PRs through `open-pr`'s steps in one pr form, report and clean up.
+- extension `base/implement-spec` v1: added. Tickets through `ticket-tracker` and `ticket-batch` (read-only), the graph file where `docs-layout` puts it, PRs against `git.baseBranch` in an `integration`, `stacked` or `independent` shape, drafts only when `pr.draft` is on, browser proof through `ui-proof`. Adds the worker liveness and stale-state guards, local-worktree (cap 1) and cursor-cloud (cap 3) adapters, an independent verify step (gates, one check per criterion, live lane, diff audit; one fix round), and a decision trail next to the ledger.
+- skill `divergence-review` v1: added. Built on onestream-developer's `core-adlc-divergence-review`: a fresh-context check of tickets or a plan against the spec, a coverage table, BLOCKER, DECISION and NOTE findings, and a PASS, PASS WITH DECISIONS or RETURN verdict, two rounds at most.
+- `AGENTS.md`: glossary adds Build playbook, Divergence review, Decision trail and PR shape.
+
 ## 0.9.0
 
 Day-one playbooks with proof (phase 6). Kyber's own playbooks run on vendored playbooks and skills, which stay unedited, and reach team capabilities only through slots ([ADR-0006](docs/adr/0006-generic-base-with-team-and-personal-layers.md)).

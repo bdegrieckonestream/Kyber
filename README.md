@@ -4,7 +4,7 @@ kyber is a Cursor plugin that gives agent work one front door. Type `/kyber <tas
 
 ## Status
 
-Version `0.2.0` added pstack, vendored verbatim from `cursor/plugins@69cc683`: the `poteto-mode` router with its 22 playbooks under `skills/poteto-mode/playbooks/`, and the 39 skills they use. Version `0.3.0` added Matt Pocock's skills, vendored verbatim, and the team extension skills on top of them. Version `0.4.0` added the `/kyber` router (`skills/kyber/`) and `/kyber setup`. Version `0.5.0` added run records and feedback capture. Version `0.6.0` makes the base generic: layers, slots, `pr.draft` and `git.baseBranch`, and records in `~/.kyber/records/`; the team and personal content moved out. Version `0.7.0` adds the day-one playbooks. The retro and the build playbook arrive in later phases; see `CHANGELOG.md`.
+Version `0.2.0` added pstack, vendored verbatim from `cursor/plugins@69cc683`: the `poteto-mode` router with its 22 playbooks under `skills/poteto-mode/playbooks/`, and the 39 skills they use. Version `0.3.0` added Matt Pocock's skills, vendored verbatim, and the team extension skills on top of them. Version `0.4.0` added the `/kyber` router (`skills/kyber/`) and `/kyber setup`. Version `0.5.0` added run records and feedback capture. Version `0.6.0` makes the base generic: layers, slots, `pr.draft` and `git.baseBranch`, and records in `~/.kyber/records/`; the team and personal content moved out. Version `0.7.0` adds the day-one playbooks. Version `0.8.0` adds the build playbook. The retro arrives in a later phase; see `CHANGELOG.md`.
 
 ## The router
 
@@ -66,8 +66,11 @@ Kyber's own playbooks live in `skills/kyber/playbooks/`, and the router picks th
 | `small-feature` | A small feature or one ticket, one repo, one PR | poteto-mode Feature, and `tdd` with the RED review gate (one failing acceptance test per criterion, reviewed, then frozen) |
 | `review-code` | Reviewing a PR or branch the run didn't write | `code-review`; posts one non-blocking review only after a checkpoint |
 | `open-pr` | Opening the PR at the end of any playbook | poteto-mode Opening a PR and `pr`; a draft when `pr.draft` is on |
+| `build` | A spec's tickets, or a queue of separate changes, built by fresh workers | Matt's `implement-spec` through `extensions/base/implement-spec/`, and `divergence-review` |
 
 Every proof step re-runs the checks on the rebased branch and shows one passing test or live check per acceptance criterion. Tickets are read through the `ticket-tracker` slot and browser changes are proved through the `ui-proof` slot, so a team layer decides which tracker and which UI check a run uses.
+
+The `build` playbook (ADR-0005) plans the frontier and a PR shape per repo (`integration`, `stacked` or `independent`), has a fresh `divergence-review` check the tickets against the spec before any code (two rounds at most), builds each ticket with a fresh worker in a local worktree or Cursor Cloud, then runs one review and fix pass and an independent verify per repo. Workers carry liveness and stale-state guards, and the run keeps a decision trail next to its ledger. PRs target `git.baseBranch` and are drafts when `pr.draft` is on. It replaces pstack's `autopilot-stack` and `autopilot-full`, which stay disabled.
 
 ## Run records and feedback
 
