@@ -13,12 +13,12 @@ At the end of every stage session, the agent appends one row per hiccup about th
 - **Feedback:** what happened, what you expected, and what got you past it. Quote the error text. No credentials, tokens, or `.env` values.
 - **Addressed / Addressed in:** leave `Open` and empty. The skill's maintainer fills them in.
 
-Then commit the change on a branch and open a PR to `ben-datasense-workflows`, or send the rows to Ben.
+Then commit the change on a branch and open a PR to the Kyber repo, or send the rows to Ben.
 
 **Status rule.** Every item has an `Addressed` value:
 
 - `Open` while the skill has no change for it. Leave "Addressed in" empty.
-- `YYYY-MM-DD (<short commit>)` once a change is committed: the date and the commit that made the change (in `ben-datasense-workflows`; older rows cite commits in `ais-sdk-sensibleai`). Fill "Addressed in" with the file and section, in the same commit.
+- `YYYY-MM-DD (<short commit>)` once a change is committed: the date and the commit that made the change (in Kyber; rows before 2026-12-14 cite commits in `ben-datasense-workflows`, and older ones in `ais-sdk-sensibleai`). Fill "Addressed in" with the file and section, in the same commit.
 - `Not needed` with the reason in "Addressed in" when no skill change is right.
 - If the change needs another commit later, add the new date and commit on a new line in the same cell; do not overwrite the first.
 

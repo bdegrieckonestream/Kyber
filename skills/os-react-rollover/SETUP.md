@@ -3,7 +3,7 @@
 What a Windows machine needs before the skill can roll a legacy OneStream dashboard page over to React in Synapse. Do these once. The machine is ready when this prints `Ready for os-react-rollover.`:
 
 ```powershell
-& <ben-datasense-workflows>\.claude\skills\os-react-rollover\scripts\check_setup.ps1
+& <kyber>\skills\os-react-rollover\scripts\check_setup.ps1
 ```
 
 The check is read-only. Each line is `OK`, `WARN` (some stages lose something; the line says which), or `FAIL` (fix it first, using the section of this file the line names).
@@ -14,8 +14,8 @@ The check is read-only. Each line is `OK`, `WARN` (some stages lose something; t
 
 | Requirement | Used by | Section |
 | --- | --- | --- |
-| This repo (`ben-datasense-workflows`), open in Cursor | The skill itself | [This repo](#this-repo) |
-| A clone of `ais-sdk-sensibleai` on `feature/sai-lens-v0`, plus `OS_App_Path` | The Lens CLI: `sai lens index` and the queries. Not in this repo | [The Lens CLI](#the-lens-cli) |
+| The Kyber plugin, installed in Cursor | The skill itself | [Kyber](#kyber) |
+| A clone of `ais-sdk-sensibleai` on `feature/sai-lens-v0`, plus `OS_App_Path` | The Lens CLI: `sai lens index` and the queries. Not in Kyber | [The Lens CLI](#the-lens-cli) |
 | .NET 10 SDK, Python 3.10+, ripgrep, Git | Building `sai.exe`; the stage scripts; blind searches | [Tools](#tools) |
 | `ais-for`, `ais-frameworks`, `xperiflow-business-rules` clones, each with a `dev-lens` worktree | The legacy source the Lens indexes (Stage 1) | [Input repos](#input-repos) |
 | Synapse clone with `.env` and `.npmrc`, and an `xperiflow` clone beside it | Stage 0 creates the rollover worktree from it; Stages 6 and 7 build and run there | [Synapse](#synapse) |
@@ -24,11 +24,11 @@ The check is read-only. Each line is `OK`, `WARN` (some stages lose something; t
 | Lumen: OneStream on `:9000`, Xperiflow on `:11177` | Stage 1 live replays, Stage 3 backend readiness, Stage 7 parity | [Lumen](#lumen) |
 | Playwright MCP; GitHub CLI | Live replays and screenshots; Stage 8 PR | [Cursor](#cursor), [Tools](#tools) |
 
-## This repo
+## Kyber
 
-Clone `ben-datasense-workflows` and open it in Cursor (alone or in a multi-root workspace); Cursor loads the skill from `.cursor/skills/` (Claude Code from `.claude/skills/`). The skill is invoked by name only (`disable-model-invocation`): say "run os-react-rollover" or "start a rollover of <page>".
+Install the Kyber plugin (its README's "Install locally" section); Cursor loads the skill from the plugin's `skills/`. `<kyber>` in this file is the plugin folder, for example `$env:USERPROFILE\.cursor\plugins\local\kyber`. The skill is invoked by name only (`disable-model-invocation`): say "run os-react-rollover" or "start a rollover of <page>".
 
-This repo holds the skill and its Python scripts. It does **not** hold the Lens (C# code), and must not: do not copy Lens code here.
+Kyber holds the skill and its Python scripts. It does **not** hold the Lens (C# code), and must not: do not copy Lens code into it.
 
 ## The Lens CLI
 

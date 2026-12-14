@@ -8,7 +8,7 @@
   :9000) is assumed to be set up already and is only probed.
 
 .EXAMPLE
-  & .\.claude\skills\os-react-rollover\scripts\check_setup.ps1
+  & <kyber>\skills\os-react-rollover\scripts\check_setup.ps1
 #>
 param(
   [string]$Synapse = 'C:\dev\repos\ai-xperiflow\synapse',

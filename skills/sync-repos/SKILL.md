@@ -21,10 +21,10 @@ Find the script's folder (this skill's `scripts/`), then run it. It picks the ro
 | Cursor Cloud VM | `/agent/repos` (only repos already cloned there; it never clones) |
 
 ```
-python .cursor/skills/sync-repos/scripts/sync_repos.py
+python <this skill>/scripts/sync_repos.py
 ```
 
-Use the full path to the script if you are not in this repo. On Windows use `python` or `py`.
+Write `<this skill>` as the absolute path of this file's folder. On Windows use `python` or `py`.
 
 Useful options:
 
@@ -71,4 +71,4 @@ Put a `repos.md` in the root folder (for example `C:\dev\repos\repos.md`) to des
 ## Notes
 
 - Authentication for `git fetch` is whatever git already has on that machine. The script never logs in or asks for tokens. If a token lives in a `.env` file, load it into the environment first; the script does not read `.env` files.
-- Tests: `python .cursor/skills/sync-repos/scripts/test_sync_repos.py` (throwaway repos, no network).
+- Tests: `python <this skill>/scripts/test_sync_repos.py` (throwaway repos, no network).
