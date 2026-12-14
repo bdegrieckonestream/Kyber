@@ -67,7 +67,7 @@ def clone(tmp_path: Path, upstream: Path) -> Path:
 
 def env_for(home: Path, **extra: str) -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if not k.startswith("KYBER_")}
-    env.update({"HOME": str(home), "USERPROFILE": str(home), **extra})
+    env.update({"HOME": str(home), "USERPROFILE": str(home), "KYBER_CLOUD": "0", **extra})
     return env
 
 
@@ -135,6 +135,18 @@ def test_a_stale_pointer_stops_the_scripts_with_a_fix(clone: Path, home: Path) -
     proc = capture([sys.executable, str(script), "resolve"], env=env_for(home))
     assert proc.returncode != 0
     assert "isn't a Kyber clone" in proc.stderr and "install-skills" in proc.stderr
+
+
+@pytest.mark.parametrize(("command", "rule_flag"), installers())
+def test_a_rerun_keeps_the_config_repo_file_and_the_env_var_sets_it(command, rule_flag, clone: Path, home: Path) -> None:
+    marker = home / ".cursor" / "skills" / "kyber" / ".config-repo"
+    assert capture(command(clone), env=env_for(home)).returncode == 0
+    assert not marker.exists()
+    marker.write_text("ben/kyber-config\n")
+    assert capture([*command(clone), *(["-NoPull"] if rule_flag == "-RuleRepo" else ["--no-pull"])], env=env_for(home)).returncode == 0
+    assert marker.read_text().strip() == "ben/kyber-config"
+    assert capture(command(clone), env=env_for(home, KYBER_CONFIG_REPO="someone/else", KYBER_NO_PULL="1")).returncode == 0
+    assert marker.read_text().strip() == "someone/else"
 
 
 @pytest.mark.parametrize(("command", "rule_flag"), installers())

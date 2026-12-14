@@ -3,7 +3,7 @@ name: kyber-help
 description: "Kyber's help desk: says what to do next from the repo's state (docs, spec, tickets, open runs and PRs), and picks the Kyber playbook, skill or principle for a situation. Hands back one prompt to send; doesn't start the work. Use for /kyber-help, or when asked what to do next with Kyber."
 disable-model-invocation: true
 metadata:
-  kyber-version: "2"
+  kyber-version: "3"
   origin: kyber
 ---
 
@@ -13,7 +13,7 @@ Answer the user's question about what to do next or which part of Kyber fits, ha
 
 A message that asks for work, such as "use kyber to fix this bug", is not a help question. Read the [`kyber`](../kyber/SKILL.md) skill and run it.
 
-This file's folder is `<help>`; the plugin root is `<help>/../..`, or the folder `<help>/.plugin-root` names when that file exists (skills copied by `scripts/install-skills`). The files this map routes to own the details. Read a file before you quote it, and trust it when it disagrees with this map. The user may not be able to open the installed plugin folder, so link the public copy: `https://github.com/bdegrieckonestream/Kyber/blob/main/` followed by the path from the plugin root. Link a layer's or a personal file by its path on disk.
+This file's folder is `<help>`; the plugin root is `<help>/../..`, or the folder `<help>/.plugin-root` names when that file exists (skills copied by `scripts/install-skills`). On a Cloud Agent VM that file names a folder on the person's machine: run `python3 <help>/../kyber/scripts/kyber_config.py where` and use the `root` it prints. The files this map routes to own the details. Read a file before you quote it, and trust it when it disagrees with this map. The user may not be able to open the installed plugin folder, so link the public copy: `https://github.com/bdegrieckonestream/Kyber/blob/main/` followed by the path from the plugin root. Link a layer's or a personal file by its path on disk.
 
 Adapted from pstack's `poteto-help` (`cursor/plugins@69cc683`) and the main flow in Matt Pocock's `ask-matt` (`mattpocock/skills@26fa27a`), both MIT; the notices are in `licenses/`.
 

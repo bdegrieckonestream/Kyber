@@ -11,6 +11,10 @@
 # the copies of `kyber` and `kyber-help` get a `.plugin-root` file holding the
 # clone's path. Rerun the script, or /kyber setup update, to pull and re-sync.
 #
+# The `kyber` copy may also carry a `.config-repo` file naming your Kyber config
+# repo, which Cloud Agents read (Settings > Skills > Sync copies it too). A rerun
+# keeps it; KYBER_CONFIG_REPO=<owner/name|URL> sets it.
+#
 # Every copied folder carries a `.kyber-managed` file. A folder in
 # ~\.cursor\skills without one is yours: it is skipped with a warning, never
 # overwritten (-Force replaces it). Managed folders Kyber no longer ships are
@@ -174,12 +178,19 @@ function Install-KyberSkills {
             $skipped++
             continue
         }
+        $configRepo = ''
+        $kept = Join-Path $dest '.config-repo'
+        if (Test-Path $kept) { $configRepo = (Get-Content -Raw $kept).Trim() }
         if (Test-Path $dest) { Remove-Item -Recurse -Force $dest }
         Copy-Item -Recurse -Force $src.FullName $dest
         Get-ChildItem -Recurse -Force -Directory -Filter '__pycache__' $dest | Remove-Item -Recurse -Force
         Write-Plain (Join-Path $dest '.kyber-managed') "kyber $version $commit`n"
         if ($name -eq 'kyber' -or $name -eq 'kyber-help') {
             Write-Plain (Join-Path $dest '.plugin-root') "$clone`n"
+        }
+        if ($name -eq 'kyber') {
+            if ($env:KYBER_CONFIG_REPO -and $env:KYBER_CONFIG_REPO -ne 'none') { $configRepo = $env:KYBER_CONFIG_REPO }
+            if ($configRepo) { Write-Plain (Join-Path $dest '.config-repo') "$configRepo`n" }
         }
         $installed++
     }

@@ -91,6 +91,16 @@ def resync(root: Path) -> str:
     return (proc.stdout + proc.stderr).strip()
 
 
+def copies_point_here(root: Path) -> bool:
+    """Whether this skill folder is a copy whose `.plugin-root` names root (on a cloud VM it names the person's own machine, so there's nothing to re-sync)."""
+    if not kc.POINTER.is_file():
+        return False # pragma: allowlist secret
+    try:
+        return Path(kc.POINTER.read_text(encoding="utf-8-sig").strip()).expanduser().resolve() == root.resolve()
+    except OSError:
+        return False  # pragma: allowlist secret
+
+
 def update(root: Path) -> dict:
     if not (root / ".git").exists():
         raise InstallError(
@@ -99,7 +109,7 @@ def update(root: Path) -> dict:
     old, old_commit = kc.plugin_version(root), git("rev-parse", "HEAD", cwd=root)
     git("pull", "--ff-only", cwd=root)
     new, new_commit = kc.plugin_version(root), git("rev-parse", "HEAD", cwd=root)
-    synced = kc.POINTER.is_file()
+    synced = copies_point_here(root)
     output = resync(root) if synced else None
     return {
         "folder": str(root),
@@ -109,6 +119,7 @@ def update(root: Path) -> dict:
         "newCommit": new_commit,
         "changed": old_commit != new_commit,
         "copiedSkills": synced,
+        "cloud": kc.is_cloud(),
         "resync": output,
     }
 
@@ -183,7 +194,7 @@ def add_layer(root: Path, home: Path, source: str, dest: Path | None, link: str 
         raise InstallError(f"{folder} has no {kc.LAYER_FILE} (or {kc.LAYER_DIR}/{kc.LAYER_FILE}), so it isn't a Kyber layer")
     links = run_links(found, link)
 
-    _, _, user, _ = kc.load(root, home)
+    user = kc.load_personal(home)
     layers = list(user.get("layers", []))
     listed = any(
         (kc.layer_root(kc.expand(entry, home)) or kc.expand(entry, home)).resolve() == found.resolve() for entry in layers

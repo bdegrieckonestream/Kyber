@@ -2,6 +2,20 @@
 
 One section per plugin release, one line per item bump. Plugin versions follow SemVer: major for a router or `config/schema.json` `schemaVersion` change, minor for a new or changed playbook or a new skill, patch for small skill fixes.
 
+## 0.14.0
+
+Kyber works from skills synced to a Cursor Cloud Agent VM (Settings > Skills > Sync), and a person's setup is honored there. The synced `.plugin-root` names a folder on the person's machine and the VM has no `~/.kyber`, so `/kyber` couldn't find its plugin root or its config.
+
+- skill `kyber` v10 → v11: on a cloud VM `<root>` comes from `kyber_config.py where`. A run with no config found there says so once and runs setup in the session (it never carries on silently on defaults, and never stops). A role with no available model runs on `inherit-parent` with a warning. `references/setup.md` gains a "Cloud Agent VMs" section (root lookup, config sources and their order, setup in the session, fallbacks) and a "Publish for cloud runs" setup step; the setup form offers a fallback model per role.
+- skill `kyber-help` v2 → v3: tells a cloud run to take the plugin root from `kyber_config.py where`.
+- `kyber_config.find_plugin_root()`: when `.plugin-root` names a folder that isn't there (or no clone sits beside the skill) and the run is on a cloud VM, it uses `KYBER_CLONE`, a Kyber checkout in the workspace, `~/.kyber/kyber`, or clones Kyber into `~/.kyber/kyber` (`git`, then `gh`, then a token); a failed clone exits with what to do. Off the cloud a bad pointer still stops with the install-skills fix.
+- Config sources, lowest priority first: `~/.kyber/config.json`; your config repo's `config.json` (cloud runs, or wherever `KYBER_CONFIG_REPO` is set; named by `KYBER_CONFIG_REPO`, the `.config-repo` file in the kyber skill, or `<GitHub login>/kyber-config`); the workspace repo's `.kyber/config.json`. They merge key by key. An unreadable or schema-breaking config repo or repo file is skipped with a warning; `~/.kyber/config.json` still stops a run when invalid. A local run with none of the other two is unchanged.
+- `kyber_config.py`: `where` (root, version, cloud, config files in force, the workspace repo); `export --repo-dir | --config-repo [--create] [--push]` publishes `~/.kyber/config.json` (commits locally, pushes only with `--push`); `setup --repo DIR` writes `DIR/.kyber/config.json` and reports `persists` and a `note`; on a cloud VM setup asks only about roles the user set; `resolve` prints a `config:` line and warns when a cloud VM has no config; a read-only home on a cloud VM falls back to a temp folder.
+- Models: a role takes a slug or `{"prefer": [slug, ...]}` (schema `modelChoice`; `setup --role 'role=a|b|auto'`). The first slug the session offers wins. With none, a single role runs on `inherit-parent` and a panel drops that member (`inherit-parent` when the panel empties), each with a warning, instead of passing an unavailable slug on. Roles you set are still used as written, and blocked slugs are skipped for the next candidate.
+- `kyber_install.py update` re-syncs copied skills only when their `.plugin-root` names the clone it just pulled; `add-layer` reads only your own config.
+- `scripts/install-skills.sh` and `.ps1` keep the kyber skill's `.config-repo` file across reruns and set it from `KYBER_CONFIG_REPO`.
+- Tests: `tests/test_cloud.py` and `tests/test_cloud_config.py` (root lookup order, clone and its failures, config precedence, config repo pull and failure, export and push, no-config warning, setup on a cloud VM, fallbacks, schema parity); the existing tests set `KYBER_CLOUD=0`.
+
 ## 0.13.2
 
 The router skill fits Cursor's skill size limit. Cursor flags a skill body over about 5,000 tokens with a "Too long" badge in Customize > Skills (the description limit is 1,024 characters). Of Kyber's 56 skills only `kyber` was over: about 5,200 tokens. No skill description was near the description limit (the longest is 527 characters).

@@ -71,7 +71,7 @@ def minutes(start: str, end: str) -> float:
 
 
 def kyber_home() -> Path:
-    return Path(os.environ.get("KYBER_HOME") or Path.home() / ".kyber")
+    return kc.kyber_home()
 
 
 def records_root(arg: Path | None) -> Path:

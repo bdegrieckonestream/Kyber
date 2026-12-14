@@ -2,7 +2,7 @@
 name: kyber
 description: "Kyber's front door. Routes a task to a playbook, resolves Kyber's config (check-in level, disabled items, model roles, team layers, slots, extension skills), runs the steps, proves the result, and records the run (step timing, usage line, feedback). Use for /kyber, /kyber <task>, /kyber setup, /kyber setup update, /kyber feedback <note>, /kyber retro, or starting any task in a repo that uses Kyber."
 metadata:
-  kyber-version: "10"
+  kyber-version: "11"
   origin: kyber
 ---
 
@@ -10,11 +10,11 @@ metadata:
 
 `/kyber setup` and `/kyber setup update` (or `/kyber update`) follow `<kyber>/references/setup.md`: read it first. `/kyber feedback <note>` runs **Feedback** below. `/kyber retro` is a task routed straight to the `retro` playbook, `<kyber>/playbooks/retro/PLAYBOOK.md`. Anything else is a task: run **Run**.
 
-This file's folder is `<kyber>`: put its absolute path wherever this file says `<kyber>`. The plugin root, written `<root>` below, is `<kyber>/../..`; when `<kyber>/.plugin-root` exists (the skills were copied into `~/.cursor/skills` by `scripts/install-skills`, with no plugin), `<root>` is the folder that file names, a full clone of Kyber.
+This file's folder is `<kyber>`: put its absolute path wherever this file says `<kyber>`. The plugin root, written `<root>` below, is `<kyber>/../..`; when `<kyber>/.plugin-root` exists (the skills were copied into `~/.cursor/skills` by `scripts/install-skills`, with no plugin), `<root>` is the folder that file names, a full clone of Kyber. On a Cursor Cloud Agent VM, where Settings > Skills > Sync copied the skills, that file names a folder on the person's own machine. Run `python3 <kyber>/scripts/kyber_config.py where` first and read `<root>` from its JSON: it uses a Kyber checkout in the workspace, else `~/.kyber/kyber`, else clones https://github.com/bdegrieckonestream/Kyber.git there, with no action from the user. If it can't (no git or no network), show its message and stop. Every script does the same lookup itself.
 
 ## Run
 
-1. **Resolve config.** List the model slugs your `Task` tool accepts (its `model` parameter) into a temp file, one per line, then run `python3 <kyber>/scripts/kyber_config.py resolve --available <file>`. Leave out `--available` only when you can't list them. Exit 2 means the merged config (`config/defaults.json`, the team layers' config, and `~/.kyber/config.json`) is invalid: show the error, point to `/kyber setup`, and stop. Otherwise keep the printed block; it is the **run block**, and it holds the check-in level, disabled items, settings, records folder, team layers, resolved model roles, slots and extensions for this run. Show its `# warning` lines to the user once.
+1. **Resolve config.** List the model slugs your `Task` tool accepts (its `model` parameter) into a temp file, one per line, then run `python3 <kyber>/scripts/kyber_config.py resolve --available <file>`. Leave out `--available` only when you can't list them. Exit 2 means the merged config (`config/defaults.json`, the team layers' config, and `~/.kyber/config.json`) is invalid: show the error, point to `/kyber setup`, and stop. Otherwise keep the printed block; it is the **run block**, and it holds the check-in level, disabled items, settings, records folder, team layers, resolved model roles, slots and extensions for this run. Show its `# warning` lines to the user once. On a cloud VM the person's config reaches the run through the repo's `.kyber/config.json` or their config repo, not `~/.kyber`. When the block has the warning `no Kyber config found on this cloud VM`, tell the user that once and run **Cloud Agent VMs** in `<kyber>/references/setup.md` now: ask the setup questions, write the answers to the repo's `.kyber/config.json`, then continue with the new run block. Never continue on defaults without saying so, and never stop the run for the lack of a config. A warning like `using inherit-parent` means a configured model isn't available on this VM; the run goes on with the parent model.
 2. **Personal router rules.** If the run block's extensions list `kyber`, read that file now. Its rules take precedence over this file.
 3. **Load poteto-mode.** Read `<kyber>/../poteto-mode/SKILL.md` in full and follow it. Where it and this file differ, this file wins.
 4. **Route.** Kyber's own playbooks come first (see **Playbooks**); when none fits, pick the playbook per poteto-mode's Playbooks section. A playbook in the run block's disabled playbooks doesn't exist for routing, and neither does a disabled skill. Never ask the user which playbook or skill to use.
@@ -101,6 +101,7 @@ When a filled slot's skill can't be found, say so once and use the fallback.
 
 - The run block's role lines replace `~/.cursor/rules/pstack-models.mdc`. Wherever poteto-mode or a skill (`arena`, `swarm`, `interrogate`) says to read a role's line from that file, read it from the run block. Kyber has no `/setup-pstack`; never suggest it.
 - Kyber ships no `poteto-agent`. Where poteto-mode says `subagent_type: "poteto-agent"`, spawn `generalPurpose` with the role's model from the run block, and omit `model` for `inherit-parent` or `auto`. Routed skills that set their own `subagent_type` keep it.
+- A role in the config is a slug or `{"prefer": [slug, ...]}`: the first slug this session can run is used, and when none can, the run block says `inherit-parent` with a `# warning` line. Show it once; a missing model never stops a run. Cloud models differ from local ones, so `/kyber setup` offers fallbacks (ending in `auto`).
 - The first line of every kickoff is `Read <kyber>/worker.md before anything else.`, with `<kyber>` written out as an absolute path. It replaces poteto-mode's `worker.md` line. Then paste the run block (with its `run:` line), then the goal and the task.
 
 ## Run record

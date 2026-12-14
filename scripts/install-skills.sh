@@ -12,6 +12,10 @@
 # the copies of `kyber` and `kyber-help` get a `.plugin-root` file holding the
 # clone's path. Rerun the script, or /kyber setup update, to pull and re-sync.
 #
+# The `kyber` copy may also carry a `.config-repo` file naming your Kyber config
+# repo, which Cloud Agents read (Settings > Skills > Sync copies it too). A rerun
+# keeps it; KYBER_CONFIG_REPO=<owner/name|URL> sets it.
+#
 # Every copied folder carries a `.kyber-managed` file. A folder in
 # ~/.cursor/skills without one is yours: it is skipped with a warning, never
 # overwritten (--force replaces it). Managed folders Kyber no longer ships are
@@ -157,6 +161,8 @@ for src in "$clone"/skills/*/; do
     skipped=$((skipped + 1))
     continue
   fi
+  config_repo=""
+  [ -f "$dest/.config-repo" ] && config_repo="$(cat "$dest/.config-repo")"
   rm -rf "$dest"
   cp -R "${src%/}" "$dest"
   find "$dest" -name __pycache__ -type d -prune -exec rm -rf {} +
@@ -164,6 +170,10 @@ for src in "$clone"/skills/*/; do
   case "$name" in
     kyber|kyber-help) printf '%s\n' "$clone" > "$dest/.plugin-root" ;;
   esac
+  if [ "$name" = kyber ]; then
+    [ -n "${KYBER_CONFIG_REPO:-}" ] && [ "$KYBER_CONFIG_REPO" != none ] && config_repo="$KYBER_CONFIG_REPO"
+    [ -n "$config_repo" ] && printf '%s\n' "$config_repo" > "$dest/.config-repo"
+  fi
   installed=$((installed + 1))
 done
 

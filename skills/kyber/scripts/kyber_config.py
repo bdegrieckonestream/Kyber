@@ -2,18 +2,34 @@
 """Resolve kyber's config for a run, and write ~/.kyber/config.json for /kyber setup.
 
 Usage:
+  kyber_config.py where
+  kyber_config.py export [--repo-dir DIR] [--config-repo OWNER/NAME|URL|DIR] [--create] [--push]
   kyber_config.py resolve [--available FILE] [--format text|json]
   kyber_config.py setup [--checkins LEVEL] [--budget SIZE] [--handle NAME|none]
                         [--layers PATH[,PATH...]|none] [--records PATH|none]
-                        [--role 'ROLE=SLUG[,SLUG...]'] [--available FILE] [--dry-run]
+                        [--role 'ROLE=SLUG[,SLUG...]'] [--available FILE] [--repo DIR] [--dry-run]
 
 `resolve` merges config/defaults.json, each team layer's config overlay, and
-~/.kyber/config.json (objects merge key by key, everything else replaces; the
+your config files (objects merge key by key, everything else replaces; the
 first listed layer wins over later ones, and you win over every layer),
 validates the result against config/schema.json, applies models.budget and
 models.blocked to the roles, fills the slots, and finds the extension skill
 that wins for each base skill. `--format text` prints the block the router
 passes into every run.
+
+Your config files, lowest priority first, later ones winning key by key:
+~/.kyber/config.json; your config repo's config.json (read on a cloud VM, or
+anywhere KYBER_CONFIG_REPO is set; named by KYBER_CONFIG_REPO, the
+`.config-repo` file next to the kyber skill, or <your GitHub login>/kyber-config,
+cloned into ~/.kyber/config-repo); and the workspace repo's
+.kyber/config.json (the working folder's repo, or on a cloud VM the first
+repo under /agent/repos that has one). A config repo or workspace file that
+can't be read or breaks the schema is skipped with a warning, never a stop.
+
+A model role takes a slug, or {"prefer": [slug, ...]}: the first slug this
+session can run (per --available) is used, and with none the role runs on
+inherit-parent with a warning. `--role 'bug-fix=a|b|auto'` writes the
+second form.
 
 Layers are listed in the `layers` key: each entry is a folder holding
 kyber-layer.json, or a repo whose kyber/ folder holds it. A layer's `skills`
@@ -23,12 +39,27 @@ Extensions are found in ~/.kyber/extensions/ (personal), then each layer's
 extensions folder in order, then this plugin's extensions/base/. A broken
 layer is skipped with a warning; it never stops a run.
 
-`setup` folds the given answers into ~/.kyber/config.json, validates the merged
-config, and writes only the keys that differ from the defaults.
+`setup` folds the given answers into ~/.kyber/config.json (or, with --repo DIR,
+DIR/.kyber/config.json), validates the merged config, and writes only the keys
+that differ from the defaults. On a cloud VM only roles you set can make it
+ask for a model; the defaults fall back to inherit-parent.
+
+`export` publishes ~/.kyber/config.json for cloud runs: --repo-dir writes a
+repo's .kyber/config.json, and --config-repo writes config.json into your
+config repo and commits it. Nothing leaves this machine without --push;
+--create makes the config repo (private, through gh) when it doesn't exist.
 
 --available names a file of model slugs this session can pass to Task, one per
 line or whitespace separated ("-" reads stdin). With it, every resolved slug is
 checked; without it, slugs are checked for shape only.
+
+`where` prints the plugin root, whether this is a Cursor Cloud Agent VM, and
+the config files in force. On a cloud VM the synced skills' `.plugin-root`
+names a folder that isn't there, so the root is a Kyber checkout in the
+workspace, else a clone made into ~/.kyber/kyber. KYBER_CLOUD=1 or 0 overrides
+the cloud detection; KYBER_CLONE names a checkout to use; KYBER_WORKSPACE names
+the folder of workspace repos (default /agent/repos); KYBER_REPO_URL names the
+repo to clone.
 
 Standard library only, so it runs wherever the plugin is installed. Set
 KYBER_HOME to use another folder than ~/.kyber.
@@ -43,29 +74,202 @@ import json
 import os
 import re
 import sys
+import time
 from pathlib import Path
 
 SKILL_DIR = Path(__file__).resolve().parents[1]
 POINTER = SKILL_DIR / ".plugin-root"
+REPO_URL = "https://github.com/bdegrieckonestream/Kyber.git"
+WORKSPACE_REPOS = Path("/agent/repos")
+CLOUD_PREFIX = "CLOUD_AGENT_"
 
 
-def find_plugin_root() -> Path:
+def workspace_repos() -> Path:
+    return Path(os.environ.get("KYBER_WORKSPACE") or WORKSPACE_REPOS)
+
+
+def is_cloud(env: dict | None = None) -> bool:
+    """Whether this is a Cursor Cloud Agent VM: KYBER_CLOUD (on or off) decides, else its CLOUD_AGENT_* variables or /agent/repos."""
+    env = os.environ if env is None else env
+    forced = env.get("KYBER_CLOUD")
+    if forced:
+        return forced.strip().lower() not in ("0", "false", "no") # pragma: allowlist secret
+    return any(key.startswith(CLOUD_PREFIX) for key in env) or WORKSPACE_REPOS.is_dir()
+
+
+def is_kyber_clone(folder: Path, strict: bool = False) -> bool:  # pragma: allowlist secret
+    """A Kyber plugin root: it has .cursor-plugin/plugin.json (named kyber, when strict)."""
+    manifest = folder / ".cursor-plugin" / "plugin.json"
+    if not manifest.is_file():
+        return False  # pragma: allowlist secret
+    if not strict:
+        return True  # pragma: allowlist secret
+    try:
+        return json.loads(manifest.read_text(encoding="utf-8")).get("name") == "kyber"
+    except (OSError, ValueError, AttributeError):
+        return False  # pragma: allowlist secret
+
+
+def workspace_checkout(cwd: Path | None = None, repos: Path | None = None) -> Path | None:
+    """A Kyber checkout in the workspace: the working folder or a parent of it, else a repo under /agent/repos."""
+    here = (cwd or Path.cwd()).resolve()
+    for folder in (here, *here.parents):
+        if is_kyber_clone(folder, strict=True):  # pragma: allowlist secret
+            return folder
+    base = workspace_repos() if repos is None else repos
+    for folder in sorted(base.glob("*")) if base.is_dir() else []:
+        if is_kyber_clone(folder, strict=True):  # pragma: allowlist secret
+            return folder
+    return None
+
+
+GITHUB_SLUG = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+TOKEN_VARS = ("KYBER_GITHUB_TOKEN", "GH_TOKEN", "GITHUB_TOKEN")
+
+
+def repo_url(spec: str) -> str:
+    """A clone source: an owner/name GitHub repo becomes its https URL; a URL or local path stays as written."""
+    if GITHUB_SLUG.fullmatch(spec) and not Path(spec).expanduser().exists():
+        return f"https://github.com/{spec}.git"
+    return str(Path(spec).expanduser()) if Path(spec).expanduser().exists() else spec
+
+
+def run_git(args: list[str], cwd: Path | None = None, timeout: int = 120):
+    import subprocess
+
+    try:
+        return subprocess.run(
+            ["git", *args], cwd=cwd, capture_output=True, text=True, timeout=timeout,  # pragma: allowlist secret
+            env={**os.environ, "GIT_TERMINAL_PROMPT": "0"},
+        )
+    except FileNotFoundError:
+        raise OSError("git isn't installed on this machine") from None
+    except subprocess.TimeoutExpired:
+        raise OSError(f"git {args[0]} timed out after {timeout} seconds (no network?)") from None
+
+
+def last_line(proc) -> str:
+    lines = (proc.stderr or proc.stdout or "").strip().splitlines()
+    return lines[-1] if lines else f"exit {proc.returncode}"
+
+
+def clone_repo(spec: str, dest: Path, depth: int | None = 1, env: dict | None = None) -> None:
+    """Clone spec (URL, owner/name or local path) into dest, through a temporary folder so a failed clone leaves nothing.
+
+    Plain `git clone` first (it uses whatever credentials the machine has), then
+    `gh repo clone` for a GitHub repo, then a token from KYBER_GITHUB_TOKEN,
+    GH_TOKEN or GITHUB_TOKEN. Raises OSError with the last failure.
+    """
+    import base64
+    import shutil
+    import subprocess
+
+    env = os.environ if env is None else env
+    url = repo_url(spec)
+    staging = dest.with_name(dest.name + ".partial")
+    dest.parent.mkdir(parents=True, exist_ok=True)  # pragma: allowlist secret
+    shallow = ["--depth", str(depth)] if depth else []
+    attempts = [("git clone", ["git", "clone", *shallow, url, str(staging)])]
+    if url.startswith("https://github.com/"):
+        slug = url[len("https://github.com/"):].removesuffix(".git")
+        if shutil.which("gh"):
+            attempts.append(("gh repo clone", ["gh", "repo", "clone", slug, str(staging), "--", *shallow]))
+        token = next((env[v] for v in TOKEN_VARS if env.get(v)), None)
+        if token:
+            header = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+            attempts.append(("git clone with a token", ["git", "-c", f"http.extraHeader=Authorization: Basic {header}", "clone", *shallow, url, str(staging)]))
+    failure = ""
+    for label, command in attempts:
+        shutil.rmtree(staging, ignore_errors=True)  # pragma: allowlist secret
+        try:
+            proc = subprocess.run(command, capture_output=True, text=True, timeout=180, env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})  # pragma: allowlist secret
+        except FileNotFoundError:
+            failure = f"{command[0]} isn't installed on this machine"
+            continue
+        except subprocess.TimeoutExpired:
+            failure = f"{label} timed out after 180 seconds (no network?)"
+            continue
+        if proc.returncode == 0:
+            staging.rename(dest)
+            return
+        failure = f"{label} failed: {last_line(proc)}"
+    shutil.rmtree(staging, ignore_errors=True)  # pragma: allowlist secret
+    raise OSError(failure)
+
+
+def kyber_home() -> Path:
+    """~/.kyber, or $KYBER_HOME. On a cloud VM with a read-only home, a temp folder instead."""
+    if os.environ.get("KYBER_HOME"):
+        return Path(os.environ["KYBER_HOME"])
+    home = Path.home()
+    if is_cloud() and not os.access(home, os.W_OK):
+        import tempfile
+
+        return Path(tempfile.gettempdir()) / "kyber-home"
+    return home / ".kyber"
+
+
+def cloud_root(env: dict, notes: list[str]) -> Path:
+    """Where `<root>` is on a cloud VM whose synced skills have no usable clone beside them."""
+    explicit = env.get("KYBER_CLONE")
+    if explicit and is_kyber_clone(Path(explicit).expanduser()):
+        return Path(explicit).expanduser()
+    found = workspace_checkout()
+    if found:
+        notes.append(f"using the Kyber checkout in the workspace: {found}")
+        return found
+    home = Path(env["KYBER_HOME"]) if env.get("KYBER_HOME") else kyber_home()
+    dest = home / "kyber"
+    if is_kyber_clone(dest):
+        return dest
+    url = env.get("KYBER_REPO_URL") or REPO_URL
+    try:
+        clone_repo(url, dest, env=env)
+    except OSError as exc:
+        sys.exit(
+            f"kyber: this skill's plugin root isn't on this machine, and cloning {url} into {dest} failed: {exc}.\n"
+            f"Fix one of: allow network access to GitHub for this run; put a Kyber checkout in the workspace "
+            f"(or set KYBER_CLONE to one); or clone {url} to {dest} yourself."
+        )
+    notes.append(f"cloned Kyber into {dest}")
+    return dest
+
+
+def find_plugin_root(pointer: Path | None = None, env: dict | None = None, notes: list[str] | None = None) -> Path:
     """The Kyber clone: two folders above this skill, or the folder `.plugin-root` names.
 
     scripts/install-skills copies the skills into ~/.cursor/skills for setups
     where plugins are off. There the skill folder no longer sits in the clone,
     so the installer writes the clone's path into `.plugin-root` next to
     SKILL.md.
+
+    On a Cursor Cloud Agent VM the synced skills carry that pointer to a
+    folder that only exists on the person's machine. There the root is found
+    again: a Kyber checkout in the workspace, else ~/.kyber/kyber, else a fresh
+    clone of Kyber into it. Off the cloud a bad pointer stops with a fix.
     """
-    if not POINTER.is_file():
-        return SKILL_DIR.parents[1]
-    root = Path(POINTER.read_text(encoding="utf-8-sig").strip()).expanduser()
-    if not (root / ".cursor-plugin" / "plugin.json").is_file():
-        sys.exit(f"kyber: {POINTER} names {root}, which isn't a Kyber clone; rerun scripts/install-skills.ps1 (or .sh) from the clone")
-    return root
+    env = os.environ if env is None else env
+    notes = [] if notes is None else notes
+    pointer = POINTER if pointer is None else pointer
+    default = SKILL_DIR.parents[1]
+    if pointer.is_file():
+        root = Path(pointer.read_text(encoding="utf-8-sig").strip()).expanduser()
+        if is_kyber_clone(root):
+            return root
+        if not is_cloud(env):
+            sys.exit(f"kyber: {pointer} names {root}, which isn't a Kyber clone; rerun scripts/install-skills.ps1 (or .sh) from the clone")
+        notes.append(f"{pointer} names {root}, which isn't on this machine")
+        return cloud_root(env, notes)
+    if is_kyber_clone(default) or not is_cloud(env):
+        return default
+    notes.append(f"no Kyber clone two folders above {SKILL_DIR}")
+    return cloud_root(env, notes)
 
 
-PLUGIN_ROOT = find_plugin_root()
+ROOT_NOTES: list[str] = []
+PLUGIN_ROOT = find_plugin_root(notes=ROOT_NOTES)
+for _note in ROOT_NOTES[-1:]:
+    print(f"kyber: {_note}", file=sys.stderr)
 CHECKPOINTS = ("requirements", "design", "spec", "build", "verify", "pr")
 STOPS = {
     "heavy": list(CHECKPOINTS),
@@ -86,10 +290,6 @@ VERSION_TERM = re.compile(r"(>=|<=|>|<|=)(\d+)\.(\d+)\.(\d+)")
 
 class ConfigError(Exception):
     pass
-
-
-def kyber_home() -> Path:
-    return Path(os.environ.get("KYBER_HOME") or Path.home() / ".kyber")
 
 
 def load_json(path: Path) -> dict:
@@ -147,6 +347,10 @@ def validate(value: object, schema: dict, root: dict, where: str = "config") -> 
             target = target[part]
         return validate(value, target, root, where)
     errors: list[str] = []
+    if "anyOf" in schema:
+        tried = [validate(value, option, root, where) for option in schema["anyOf"]]
+        if all(tried):
+            return [f"{where} {value!r} matches none of the allowed forms: " + " | ".join("; ".join(t) for t in tried)]
     if "not" in schema and not validate(value, schema["not"], root, where):
         return [f"{where} {value!r} is not allowed"]
     if "const" in schema and value != schema["const"]:
@@ -222,6 +426,32 @@ def snap(slug: str, available: set[str] | None) -> tuple[str, bool]:
     return slug, False
 
 
+def candidates(value: object) -> list[str]:
+    """The slugs a role entry accepts, best first: a slug, or {"prefer": [slug, ...]}."""
+    if isinstance(value, dict):
+        return [slug for slug in value.get("prefer", []) if isinstance(slug, str)]
+    return [value] if isinstance(value, str) else []
+
+
+def pick(role: str, value: object, from_user: bool, steps: int, blocked: list[str], available: set[str] | None) -> tuple[str | None, list[str]]:
+    """The first candidate this session can run, else None and a warning on why none could (a role never fails a run)."""
+    skipped: list[str] = []
+    options = candidates(value)
+    for slug in options:
+        if slug in PARENT_ALIASES:
+            return slug, []
+        target = slug if from_user else shift(slug, steps)
+        final, ok = snap(target, available)
+        if not ok:
+            skipped.append(f"{target} is not an available model")
+            continue
+        if any(fnmatch.fnmatchcase(final, pattern) for pattern in blocked):
+            skipped.append(f"{final} is blocked by models.blocked")
+            continue
+        return final, []
+    return None, [f"role {role!r}: " + ("; ".join(skipped) or "no model named")]
+
+
 def resolve_roles(
     roles: dict, user_roles: dict, budget: str, blocked: list[str], available: set[str] | None
 ) -> tuple[dict, dict, list[str]]:
@@ -232,24 +462,20 @@ def resolve_roles(
     for role, value in roles.items():
         from_user = role in user_roles
         sources[role] = "user" if from_user else "default"
-        entries = value if isinstance(value, list) else [value]
-        out: list[str] = []
-        for slug in entries:
-            if slug in PARENT_ALIASES:
-                out.append(slug)
-                continue
-            target = slug if from_user else shift(slug, steps)
-            final, ok = snap(target, available)
-            if not ok:
-                warnings.append(f"role {role!r}: {target} is not an available model; pick another or use inherit-parent")
-            if any(fnmatch.fnmatchcase(final, pattern) for pattern in blocked):
-                warnings.append(f"role {role!r}: {final} is blocked by models.blocked; dropped")
-                continue
-            out.append(final)
         if isinstance(value, list):
+            out: list[str] = []
+            for entry in value:
+                slug, warn = pick(role, entry, from_user, steps, blocked, available)
+                warnings += [f"{w}; dropped from the panel" for w in warn]
+                if slug and slug not in out:
+                    out.append(slug)
+            if not out:
+                warnings.append(f"role {role!r}: no panel model is available; using {FALLBACK}")
             resolved[role] = out or [FALLBACK]
         else:
-            resolved[role] = out[0] if out else FALLBACK
+            slug, warn = pick(role, value, from_user, steps, blocked, available)
+            warnings += [f"{w}; using {FALLBACK}" for w in warn]
+            resolved[role] = slug or FALLBACK
     return resolved, sources, warnings
 
 
@@ -419,23 +645,151 @@ def read_available(arg: str | None) -> set[str] | None:
     return {s.strip(",") for s in text.split() if s.strip(",")}
 
 
+CONFIG_REPO_NAME = "kyber-config"
+FRESH_SECONDS = 300
+
+
+def find_repo_config(cwd: Path | None = None, repos: Path | None = None, cloud: bool | None = None) -> Path | None:
+    """A repo's `.kyber/config.json`: the working folder's repo (any parent folder), else, on a cloud VM, the first repo under /agent/repos that has one."""
+    here = (cwd or Path.cwd()).resolve()
+    for folder in (here, *here.parents):
+        found = folder / ".kyber" / "config.json"
+        if found.is_file():
+            return found
+    base = workspace_repos() if repos is None else repos
+    if (is_cloud() if cloud is None else cloud) and base.is_dir():
+        for folder in sorted(base.glob("*")):
+            if (folder / ".kyber" / "config.json").is_file():
+                return folder / ".kyber" / "config.json"
+    return None
+
+
+def config_repo_spec(env: dict | None = None) -> tuple[str | None, str]:
+    """Where your config repo is: KYBER_CONFIG_REPO, else the `.config-repo` file next to the kyber skill, else <your GitHub login>/kyber-config."""
+    env = os.environ if env is None else env
+    named = (env.get("KYBER_CONFIG_REPO") or "").strip()
+    if named:
+        return (None, "KYBER_CONFIG_REPO=none") if named.lower() in ("none", "0", "off") else (named, "KYBER_CONFIG_REPO")
+    marker = SKILL_DIR / ".config-repo"
+    if marker.is_file():
+        text = marker.read_text(encoding="utf-8-sig").strip()
+        if text:
+            return text, str(marker)
+    import shutil
+    import subprocess
+
+    if shutil.which("gh"):
+        try:
+            proc = subprocess.run(["gh", "api", "user", "--jq", ".login"], capture_output=True, text=True, timeout=20)  # pragma: allowlist secret
+        except (OSError, subprocess.TimeoutExpired):
+            return None, "no config repo named"
+        login = proc.stdout.strip()
+        if proc.returncode == 0 and login:
+            return f"{login}/{CONFIG_REPO_NAME}", "your GitHub login"
+    return None, "no config repo named"
+
+
+def sync_config_repo(spec: str, home: Path, pull: bool = True) -> Path:  # pragma: allowlist secret
+    """Clone your config repo into <home>/config-repo (or pull it, at most every few minutes). Raises OSError."""
+    dest = home / "config-repo"
+    if (dest / ".git").exists():
+        fetched = dest / ".git" / "FETCH_HEAD"
+        if pull and not (fetched.exists() and time.time() - fetched.stat().st_mtime < FRESH_SECONDS):
+            proc = run_git(["pull", "--ff-only", "-q"], cwd=dest, timeout=60)
+            if proc.returncode:
+                raise OSError(f"git pull failed: {last_line(proc)}")
+        return dest
+    clone_repo(spec, dest, depth=1)
+    return dest
+
+
+def config_sources(home: Path) -> tuple[list[tuple[str, Path]], list[str]]:
+    """The config files in force, lowest priority first, and warnings about ones that couldn't be read.
+
+    1. ~/.kyber/config.json (yours; the only one a local run reads, with 2 and 3 when present)
+    2. your config repo's config.json, read on a cloud VM or when KYBER_CONFIG_REPO is set
+    3. the workspace repo's .kyber/config.json
+    Later files win key by key. Nothing here stops a run: an unreadable config repo is a warning.
+    """
+    sources: list[tuple[str, Path]] = []
+    warnings: list[str] = []
+    personal = home / "config.json"
+    if personal.is_file():
+        sources.append(("personal", personal))
+    explicit = bool(os.environ.get("KYBER_CONFIG_REPO", "").strip())
+    if is_cloud() or explicit:
+        spec, via = config_repo_spec()
+        if spec:
+            try:
+                folder = sync_config_repo(spec, home)
+            except OSError as exc:
+                folder = home / "config-repo"
+                if via != "your GitHub login":
+                    warnings.append(f"couldn't update your config repo {spec} ({via}): {exc}" + ("; using the copy already on this machine" if (folder / "config.json").is_file() else ""))
+            if (folder / "config.json").is_file():
+                sources.append(("config repo", folder / "config.json"))
+            elif via != "your GitHub login" and not any("config repo" in w for w in warnings):
+                warnings.append(f"your config repo {spec} ({via}) has no config.json")
+    repo = find_repo_config()
+    if repo:
+        sources.append(("repo", repo))
+    return sources, warnings
+
+
+def load_personal(home: Path) -> dict:
+    path = home / "config.json"
+    return load_json(path) if path.is_file() else {}
+
+
+def read_user(home: Path, defaults: dict | None = None, schema: dict | None = None) -> tuple[dict, list[tuple[str, Path]], list[str]]:
+    """Your merged config, the files it came from, and warnings.
+
+    A config repo or workspace repo file that isn't valid (JSON, or the
+    schema, when `schema` is given) is skipped with a warning: a run isn't
+    stopped by a file somebody else may have committed. Your own
+    ~/.kyber/config.json still stops the run with its errors.
+    """
+    sources, warnings = config_sources(home)
+    user: dict = {}
+    used: list[tuple[str, Path]] = []
+    for kind, path in sources:
+        try:
+            data = load_json(path)
+            problems = validate(merge(defaults, data), schema, schema) if kind != "personal" and schema is not None else []
+        except ConfigError as exc:
+            if kind == "personal":
+                raise
+            warnings.append(f"skipped {path} ({kind}): {exc}")
+            continue
+        if problems:
+            warnings.append(f"skipped {path} ({kind}): " + "; ".join(problems))
+            continue
+        user = merge(user, data)
+        used.append((kind, path))
+    return user, used, warnings
+
+
 def load(root: Path, home: Path) -> tuple[dict, dict, dict, Path | None]:
+    """Defaults, schema, your merged config and the path of the highest-priority file in it (see config_sources)."""
     defaults = load_json(root / "config" / "defaults.json")
     schema = load_json(root / "config" / "schema.json")
-    user_path = home / "config.json"
-    user = load_json(user_path) if user_path.is_file() else {}
-    return defaults, schema, user, (user_path if user_path.is_file() else None)
+    user, sources, _ = read_user(home, defaults, schema)
+    return defaults, schema, user, (sources[-1][1] if sources else None)
 
 
 def resolve(root: Path, home: Path, available: set[str] | None, user: dict | None = None) -> dict:
-    defaults, schema, stored, user_path = load(root, home)
+    defaults = load_json(root / "config" / "defaults.json")
+    schema = load_json(root / "config" / "schema.json")
+    stored, used, source_warnings = read_user(home, defaults, schema) if user is None else ({}, [], [])
     user = stored if user is None else user
-    source = user_path or "config/defaults.json"
+    user_path = used[-1][1] if used else None
+    source = " + ".join(str(path) for _, path in used) or "config/defaults.json"
     errors = validate(merge(defaults, user), schema, schema)
     if errors:
         raise ConfigError(f"merged config (defaults + {source}) is invalid:\n  " + "\n  ".join(errors))
 
     layers, warnings = load_layers(root, home, user.get("layers", []), schema)
+    warnings = source_warnings + warnings
     config = copy.deepcopy(defaults)
     for layer in reversed(layers):
         config = merge(config, layer["config"])
@@ -482,7 +836,10 @@ def resolve(root: Path, home: Path, available: set[str] | None, user: dict | Non
         "sources": {
             "defaults": str(root / "config" / "defaults.json"),
             "user": str(user_path) if user_path else None,
+            "configs": [{"kind": kind, "path": str(path)} for kind, path in used],
         },
+        "cloud": is_cloud(),
+        "configFound": bool(used),
         "models_checked": available is not None,
         "warnings": warnings,
     }
@@ -495,6 +852,7 @@ def render_text(run: dict) -> str:
         f"checkins: {run['checkins']} (stops at: {', '.join(run['stops']) or 'none'})",
         f"disabled playbooks: {', '.join(run['disabled']['playbooks']) or 'none'}",
         f"disabled skills: {', '.join(run['disabled']['skills']) or 'none'}",
+        f"config: {', '.join(c['path'] for c in run['sources']['configs']) or 'none (defaults)'}",
         f"pr.draft: {'yes' if run['pr']['draft'] else 'no'}",
         f"git.baseBranch: {run['git']['baseBranch'] or 'the repo default branch'}",
         f"records: {run['records']}",
@@ -521,6 +879,12 @@ def render_text(run: dict) -> str:
         lines.append(f"{base}: {ext['path']} ({ext['layer']})")
     if not run["extensions"]:
         lines.append("none")
+    if run["cloud"] and not run["configFound"]:
+        lines.append(
+            "# warning: no Kyber config found on this cloud VM (looked in ~/.kyber/config.json, your config repo, "
+            "and .kyber/config.json in the workspace). These are the defaults. Tell the user once, then follow "
+            "references/setup.md, Cloud Agent VMs: run setup with them now and write .kyber/config.json to the repo."
+        )
     for warning in run["warnings"]:
         lines.append(f"# warning: {warning}")
     if not run["models_checked"]:
@@ -529,22 +893,39 @@ def render_text(run: dict) -> str:
 
 
 def parse_role(arg: str, default_roles: dict) -> tuple[str, object]:
-    """'ROLE=SLUG[,SLUG...]', as a list for panel roles (whose default is a list)."""
+    """'ROLE=SLUG[,SLUG...]', as a list for panel roles (whose default is a list).
+
+    A slug may carry fallbacks, `a|b|auto`: the first this session can run wins.
+    """
     role, sep, value = arg.partition("=")
     role = role.strip()
-    slugs = [s.strip() for s in value.split(",") if s.strip()]
-    if not sep or not role or not slugs:
-        raise ConfigError(f"--role {arg!r} must look like 'ROLE=SLUG' or 'ROLE=SLUG,SLUG'")
+    entries: list[object] = []
+    for part in value.split(","):
+        choices = [c.strip() for c in part.split("|") if c.strip()]
+        if choices:
+            entries.append(choices[0] if len(choices) == 1 else {"prefer": choices})
+    if not sep or not role or not entries:
+        raise ConfigError(f"--role {arg!r} must look like 'ROLE=SLUG' or 'ROLE=SLUG,SLUG' (use SLUG|SLUG for fallbacks)")
     if isinstance(default_roles.get(role), list):
-        return role, slugs
-    if len(slugs) > 1:
-        raise ConfigError(f"--role {role!r} takes one model")
-    return role, slugs[0]
+        return role, entries
+    if len(entries) > 1:
+        raise ConfigError(f"--role {role!r} takes one model; give fallbacks as SLUG|SLUG")
+    return role, entries[0]
+
+
+def unavailable_warnings(run: dict, user_roles: dict, cloud: bool) -> list[str]:
+    """Warnings setup must ask about. On a cloud VM only roles you set count: the defaults fall back to inherit-parent."""
+    found = [w for w in run["warnings"] if "is not an available model" in w]
+    if not cloud:
+        return found
+    return [w for w in found if any(w.startswith(f"role {role!r}:") for role in user_roles)]
 
 
 def setup(root: Path, home: Path, args: argparse.Namespace, available: set[str] | None) -> dict:
-    defaults, schema, user, _ = load(root, home)
-    user = copy.deepcopy(user)
+    defaults = load_json(root / "config" / "defaults.json")
+    repo = getattr(args, "repo", None)
+    path = Path(repo).expanduser() / ".kyber" / "config.json" if repo else home / "config.json"
+    user = copy.deepcopy(load_json(path) if path.is_file() else {})
     if args.checkins:
         user["checkins"] = args.checkins
     if args.budget:
@@ -569,25 +950,131 @@ def setup(root: Path, home: Path, args: argparse.Namespace, available: set[str] 
         user.setdefault("models", {}).setdefault("roles", {})[role] = value
     user["schemaVersion"] = defaults["schemaVersion"]
 
+    cloud = is_cloud()
     run = resolve(root, home, available, user=user)
-    unavailable = [w for w in run["warnings"] if "is not an available model" in w]
+    unavailable = unavailable_warnings(run, user.get("models", {}).get("roles", {}), cloud)
     written = minimal(merge(defaults, user), defaults)
-    path = home / "config.json"
     if not args.dry_run and not unavailable:
-        home.mkdir(parents=True, exist_ok=True)
+        path.parent.mkdir(parents=True, exist_ok=True)  # pragma: allowlist secret
         path.write_text(json.dumps(written, indent=2) + "\n", encoding="utf-8")
+    note = None
+    if cloud and not repo:
+        note = (
+            "This is a cloud VM: the config was written to its home folder and is gone when the VM is. "
+            "To keep it, rerun with --repo <repo folder> to write .kyber/config.json there and commit it, "
+            "or export it to your config repo from a local run (kyber_config.py export --config-repo)."
+        )
     return {
         "written": None if args.dry_run or unavailable else str(path),
         "config": written,
         "needs_choice": unavailable,
+        "persists": bool(repo) or not cloud,
+        "note": note,
         "run": run,
     }
+
+
+def commit_all(folder: Path, message: str) -> bool:
+    """Commit what changed in a git folder; False when there was nothing to commit."""  # pragma: allowlist secret
+    run_git(["add", "-A"], cwd=folder)
+    if not run_git(["status", "--porcelain"], cwd=folder).stdout.strip():
+        return False  # pragma: allowlist secret
+    identity = ["-c", "user.name=Kyber", "-c", "user.email=kyber@users.noreply.github.com"]
+    configured = run_git(["config", "user.email"], cwd=folder).stdout.strip()
+    proc = run_git([*([] if configured else identity), "commit", "-q", "-m", message], cwd=folder)
+    if proc.returncode:
+        raise ConfigError(f"git commit failed in {folder}: {last_line(proc)}")
+    return True  # pragma: allowlist secret
+
+
+def export(home: Path, args: argparse.Namespace) -> dict:
+    """Publish ~/.kyber/config.json where a cloud VM can read it: a repo's .kyber/config.json and/or your config repo."""
+    import subprocess
+
+    personal = home / "config.json"
+    if not personal.is_file():
+        raise ConfigError(f"{personal} doesn't exist; run /kyber setup on this machine first, then export")
+    data = load_json(personal)
+    text = json.dumps(data, indent=2) + "\n"
+    result: dict = {"source": str(personal), "repoFile": None, "configRepo": None, "pushed": False, "committed": False}  # pragma: allowlist secret
+    if not args.repo_dir and not args.config_repo:
+        raise ConfigError("name a target: --repo-dir <repo folder> and/or --config-repo <owner/name|URL|folder>")
+    if args.repo_dir:
+        target = Path(args.repo_dir).expanduser() / ".kyber" / "config.json"
+        target.parent.mkdir(parents=True, exist_ok=True)  # pragma: allowlist secret
+        target.write_text(text, encoding="utf-8")
+        result["repoFile"] = str(target)
+    if args.config_repo:
+        spec = args.config_repo
+        folder = home / "config-repo"
+        try:
+            sync_config_repo(spec, home)
+        except OSError as exc:
+            if not args.create or not GITHUB_SLUG.fullmatch(spec):
+                raise ConfigError(
+                    f"couldn't clone {spec}: {exc}. Create it first as a private GitHub repo, or rerun with --create (needs gh signed in)."
+                ) from exc
+            proc = subprocess.run(["gh", "repo", "create", spec, "--private", "--description", "Kyber config"], capture_output=True, text=True, timeout=60)  # pragma: allowlist secret
+            if proc.returncode:
+                raise ConfigError(f"gh repo create {spec} failed: {last_line(proc)}") from exc
+            try:
+                clone_repo(spec, folder, depth=None)
+            except OSError as again:
+                raise ConfigError(f"created {spec} but couldn't clone it: {again}") from again
+        (folder / "config.json").write_text(text, encoding="utf-8")
+        result["configRepo"] = spec
+        result["committed"] = commit_all(folder, "Update Kyber config")
+        if args.push:
+            proc = run_git(["push", "-q", "-u", "origin", "HEAD"], cwd=folder, timeout=120)
+            if proc.returncode:
+                raise ConfigError(f"git push failed in {folder}: {last_line(proc)}. The commit is saved there; push it yourself.")
+            result["pushed"] = True  # pragma: allowlist secret
+        try:
+            (SKILL_DIR / ".config-repo").write_text(spec + "\n", encoding="utf-8")
+            result["remembered"] = str(SKILL_DIR / ".config-repo")
+        except OSError:
+            result["remembered"] = None
+    return result
+
+
+def where(root: Path, home: Path) -> dict:
+    """What a run needs to know first: the plugin root, whether this is a cloud VM, and which config files apply."""
+    sources, warnings = config_sources(home)
+    cloud = is_cloud()
+    return {
+        "root": str(root),
+        "version": plugin_version(root),
+        "notes": ROOT_NOTES,
+        "cloud": cloud,
+        "home": str(home),
+        "configFound": bool(sources),
+        "configs": [{"kind": kind, "path": str(path)} for kind, path in sources],
+        "warnings": warnings,
+        "workspaceRepo": str(workspace_repo()) if workspace_repo() else None,
+    }
+
+
+def workspace_repo() -> Path | None:
+    """The repo being worked on: the git top folder of the working folder, else the only repo under /agent/repos."""
+    here = Path.cwd().resolve()
+    for folder in (here, *here.parents):
+        if (folder / ".git").exists():
+            return folder
+    base = workspace_repos()
+    repos = sorted(p for p in base.glob("*") if (p / ".git").exists()) if base.is_dir() else []
+    return repos[0] if len(repos) == 1 else None
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--root", type=Path, default=PLUGIN_ROOT, help="plugin root (default: this script's plugin)")
     sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("where")
+    p_export = sub.add_parser("export")
+    p_export.add_argument("--repo-dir", help="write <folder>/.kyber/config.json (commit it in that repo)")
+    p_export.add_argument("--config-repo", help="your config repo (owner/name, URL or folder): config.json at its root, committed")
+    p_export.add_argument("--create", action="store_true", help="create the config repo as a private GitHub repo when it doesn't exist (gh)")  # pragma: allowlist secret
+    p_export.add_argument("--push", action="store_true", help="push the commit to the config repo; nothing leaves this machine without it")  # pragma: allowlist secret
     p_resolve = sub.add_parser("resolve")
     p_resolve.add_argument("--available")
     p_resolve.add_argument("--format", choices=("text", "json"), default="text")
@@ -599,10 +1086,17 @@ def main(argv: list[str] | None = None) -> int:
     p_setup.add_argument("--records")
     p_setup.add_argument("--role", action="append")
     p_setup.add_argument("--available")
+    p_setup.add_argument("--repo", help="write <repo>/.kyber/config.json instead of ~/.kyber/config.json (for cloud runs)")
     p_setup.add_argument("--dry-run", action="store_true")
     args = parser.parse_args(argv)
 
     try:
+        if args.command == "where":
+            print(json.dumps(where(args.root, kyber_home()), indent=2))
+            return 0
+        if args.command == "export":
+            print(json.dumps(export(kyber_home(), args), indent=2))
+            return 0
         available = read_available(args.available)
         if args.command == "resolve":
             run = resolve(args.root, kyber_home(), available)

@@ -192,9 +192,45 @@ If `/kyber` doesn't show up after the install, check in this order:
 5. **Settings.** **Settings > Rules, Skills, Subagents > Include third-party Plugins, Skills, and other configs** turns off Cursor's reads of the Claude and Codex folders (`~/.claude/skills`, `~/.codex/skills`), and Cursor staff have said it covers `.agents` too; it doesn't affect `~/.cursor/skills`. Cursor documents no admin switch for personal skills (Allow Local Plugin Imports is a plugin setting), but a managed policy file such as `.cursor/mdm.json` could apply one; the Output panel's Cursor channel may show it.
 6. **Another folder.** `~/.agents/skills` is also a user folder Cursor reads. To test it, set `KYBER_SKILLS_DIR` to it, rerun the script, and delete the copies in `~/.cursor/skills` (Cursor lists a skill found in two folders twice). If the toggle in step 5 is off, this folder may be skipped too.
 
+### Cloud Agents with synced skills
+
+**Settings > Skills > Sync** copies your user skills to Cloud Agents. Two things don't come along: your plugin clone, and your `~/.kyber/config.json`. Kyber covers both, and a cloud run is never blocked for lack of either.
+
+**The plugin root.** The copies of `kyber` and `kyber-help` carry a `.plugin-root` file naming a folder on your machine (`C:\Users\you\.kyber\kyber`), which the VM doesn't have. On a cloud VM Kyber finds its root again with no action from you:
+
+1. `KYBER_CLONE`, when you set it to a Kyber checkout;
+2. a Kyber checkout in the workspace (the folder you're working in or a parent of it, else a repo under `/agent/repos`);
+3. `~/.kyber/kyber` on the VM, when it's already there;
+4. otherwise `git clone --depth 1 https://github.com/bdegrieckonestream/Kyber.git ~/.kyber/kyber` (plain `git`, then `gh`, then a `GH_TOKEN` or `GITHUB_TOKEN` in the environment; the repo is private, so the VM's GitHub access must reach it).
+
+When all of that fails, the script stops with a message naming those options. `python3 skills/kyber/scripts/kyber_config.py where` prints the root it chose, whether the run is on a cloud VM (a `CLOUD_AGENT_*` variable, or `/agent/repos`; `KYBER_CLOUD=1` or `0` forces it), and the config files in force.
+
+**Your setup.** Config files are read in this order, and later ones win key by key:
+
+1. `~/.kyber/config.json`, when the machine has one (a local run reads this, plus a repo's `.kyber/config.json` when its repo has one, and nothing else);
+2. your **config repo**: `config.json` at the root of a private repo, cloned to `~/.kyber/config-repo` on a cloud VM (or anywhere `KYBER_CONFIG_REPO` is set). It's named by the `KYBER_CONFIG_REPO` secret or environment variable (`owner/name`, a URL), else by a `.config-repo` file in the synced `kyber` skill, else it is `<your GitHub login>/kyber-config`;
+3. the workspace repo's `.kyber/config.json`, committed with the code.
+
+A config repo or repo file that can't be read, or that breaks the schema, is skipped with a warning, never a stop. When none of the three exists on a cloud VM, Kyber says so once and runs `/kyber setup` in that session, then writes your answers to `.kyber/config.json` in the repo, so you answer once.
+
+**Publish your local setup.** After `/kyber setup`, it offers to export. By hand:
+
+```bash
+# commit your settings to one repo
+python3 ~/.kyber/kyber/skills/kyber/scripts/kyber_config.py export --repo-dir <repo folder>
+# or keep them in your private config repo: commits locally; add --create to make the repo, --push to push
+python3 ~/.kyber/kyber/skills/kyber/scripts/kyber_config.py export --config-repo <you>/kyber-config --create --push
+```
+
+Nothing leaves your machine without `--push`.
+
+**Models differ in the cloud.** A role can list fallbacks, `{"prefer": ["claude-sonnet-5-5-high", "auto"]}` (`/kyber setup` offers a second choice per role): the first model the session offers is used. When none is offered, the role runs on the parent chat model and the run says so. A model that's missing never blocks a run.
+
+To pick this up, rerun `install-skills`, sync the skills again, and start a new cloud chat: the sync copies the skill folders, scripts included, so a VM keeps running the old scripts until you do. Rerunning `install-skills` keeps the `.config-repo` file.
+
 ## Configuration
 
-`config/defaults.json` ships the defaults. `config/schema.json` describes the shape. Per-user overrides live outside the repo in `~/.kyber/config.json` (or `$KYBER_HOME/config.json`) and merge over the defaults: objects key by key, while lists and values replace. `/kyber setup` writes that file; `python3 skills/kyber/scripts/kyber_config.py resolve` prints what a run will use.
+`config/defaults.json` ships the defaults. `config/schema.json` describes the shape. Per-user overrides live outside the repo in `~/.kyber/config.json` (or `$KYBER_HOME/config.json`; on Cloud Agents also your config repo and the repo's `.kyber/config.json`, see above) and merge over the defaults: objects key by key, while lists and values replace. `/kyber setup` writes that file; `python3 skills/kyber/scripts/kyber_config.py resolve` prints what a run will use.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -207,7 +243,7 @@ If `/kyber` doesn't show up after the install, check in this order:
 | `pr.draft` | off | Open PRs as drafts and leave them draft |
 | `git.baseBranch` | unset (the repo's default branch) | Branch runs start from and PRs target |
 | `models.budget` | `large` | Reasoning budget: `large` (xhigh), `medium` (high), `small` (medium). Lowers each default role's effort by 0, 1 or 2 steps; roles you set yourself are used as written |
-| `models.roles` | pstack's role defaults | Model per role. `inherit-parent` or `auto` runs the role on the parent chat model |
+| `models.roles` | pstack's role defaults | Model per role: a slug, or `{"prefer": [slug, ...]}` for ordered fallbacks (the first the session offers wins; none means `inherit-parent`, with a warning). `inherit-parent` or `auto` runs the role on the parent chat model. Panel roles take a list of these |
 | `models.blocked` | empty | Glob patterns removed from every role. A role left empty runs on the parent model |
 
 A `schemaVersion` change is a plugin major version bump.
