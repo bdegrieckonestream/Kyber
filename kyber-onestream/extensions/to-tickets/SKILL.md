@@ -7,7 +7,7 @@ metadata:
   extends: to-tickets
 ---
 
-Use the `to-tickets` skill ([skills/to-tickets/SKILL.md](../../../skills/to-tickets/SKILL.md)) unchanged: gather context, draft tracer-bullet slices with their blocking edges, and iterate with the user until the breakdown is approved. Then apply the rules below. Where they differ from `to-tickets`, these rules take precedence. Before applying them, check the repo's own rules (`AGENTS.md`, `.cursor/rules`, a `docs/agents/issue-tracker.md`); where the repo says otherwise, the repo wins, and say so.
+Use the `to-tickets` skill (the Kyber base plugin's `skills/to-tickets/SKILL.md`) unchanged: gather context, draft tracer-bullet slices with their blocking edges, and iterate with the user until the breakdown is approved. Then apply the rules below. Where they differ from `to-tickets`, these rules take precedence. Before applying them, check the repo's own rules (`AGENTS.md`, `.cursor/rules`, a `docs/agents/issue-tracker.md`); where the repo says otherwise, the repo wins, and say so.
 
 ## The tracker
 

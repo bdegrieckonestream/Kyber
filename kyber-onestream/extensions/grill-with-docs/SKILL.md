@@ -7,7 +7,7 @@ metadata:
   extends: grill-with-docs
 ---
 
-Use the `grill-with-docs` skill ([skills/grill-with-docs/SKILL.md](../../../skills/grill-with-docs/SKILL.md)) unchanged: it runs `grilling` and `domain-modeling`. Where it loads `domain-modeling`, use the Kyber team extension of it ([extensions/kyber/domain-modeling](../domain-modeling/SKILL.md)) instead; that extension owns the glossary, worklog, ADR and linking rules this skill relies on. Then apply the rules below. Where they differ from the base skills, these rules take precedence. Before applying them, check the repo's own rules (`AGENTS.md`, `.cursor/rules`); where the repo says otherwise, the repo wins, and say so.
+Use the `grill-with-docs` skill (the Kyber base plugin's `skills/grill-with-docs/SKILL.md`) unchanged: it runs `grilling` and `domain-modeling`. Where it loads `domain-modeling`, use the Kyber team extension of it ([extensions/domain-modeling](../domain-modeling/SKILL.md)) instead; that extension owns the glossary, worklog, ADR and linking rules this skill relies on. Then apply the rules below. Where they differ from the base skills, these rules take precedence. Before applying them, check the repo's own rules (`AGENTS.md`, `.cursor/rules`); where the repo says otherwise, the repo wins, and say so.
 
 ## 1. Start the worklog
 

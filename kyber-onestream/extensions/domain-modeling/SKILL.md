@@ -7,7 +7,7 @@ metadata:
   extends: domain-modeling
 ---
 
-Use the `domain-modeling` skill ([skills/domain-modeling/SKILL.md](../../../skills/domain-modeling/SKILL.md)) unchanged: challenge terms, sharpen fuzzy language, test with scenarios, and cross-check the code. Then apply the rules below. Where they differ from `domain-modeling` or its `GLOSSARY-FORMAT.md` and `ADR-FORMAT.md`, these rules take precedence. Before applying them, check the repo's own rules (`AGENTS.md`, `.cursor/rules`, an existing `docs/adr/template.md`); where the repo says otherwise, the repo wins, and say so.
+Use the `domain-modeling` skill (the Kyber base plugin's `skills/domain-modeling/SKILL.md`) unchanged: challenge terms, sharpen fuzzy language, test with scenarios, and cross-check the code. Then apply the rules below. Where they differ from `domain-modeling` or its `GLOSSARY-FORMAT.md` and `ADR-FORMAT.md`, these rules take precedence. Before applying them, check the repo's own rules (`AGENTS.md`, `.cursor/rules`, an existing `docs/adr/template.md`); where the repo says otherwise, the repo wins, and say so.
 
 The worklog, ADR and linking rules come from onestream-developer's worklog and ADR conventions. `grill-with-docs`'s extension relies on them, so they live once, here.
 

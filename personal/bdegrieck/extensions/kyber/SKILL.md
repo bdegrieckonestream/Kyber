@@ -1,13 +1,13 @@
 ---
 name: kyber
-description: "Ben's extension of the kyber router: how a run names its branch. The router loads it when the config handle is bdegrieck; it never triggers on its own."
+description: "Ben's extension of the kyber router: how a run names its branch. The router loads it from ~/.kyber/extensions/kyber/; it never triggers on its own."
 metadata:
   kyber-version: "1"
   origin: personal
   extends: kyber
 ---
 
-Use the `kyber` skill ([skills/kyber/SKILL.md](../../../skills/kyber/SKILL.md)) unchanged. Then apply the rule below; where it differs from `kyber`, it takes precedence. Check the repo's own rules first; where the repo names branches differently, the repo wins, and say so.
+Use the `kyber` skill (the Kyber base plugin's `skills/kyber/SKILL.md`) unchanged. Then apply the rule below; where it differs from `kyber`, it takes precedence. Check the repo's own rules first; where the repo names branches differently, the repo wins, and say so.
 
 ## Branch names
 

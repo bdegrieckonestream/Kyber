@@ -7,7 +7,7 @@ metadata:
   extends: pr
 ---
 
-Use the `pr` skill ([skills/pr/SKILL.md](../../../skills/pr/SKILL.md)) unchanged: it decides what Summary, Evidence and Merge Danger say. Then apply the rules below. Where they differ from `pr`, these rules take precedence. Before applying them, check the target repo's own rules (`AGENTS.md`, `.cursor/rules`, its PR template); where the repo says otherwise, the repo wins, and say so.
+Use the `pr` skill (the Kyber base plugin's `skills/pr/SKILL.md`) unchanged: it decides what Summary, Evidence and Merge Danger say. Then apply the rules below. Where they differ from `pr`, these rules take precedence. Before applying them, check the target repo's own rules (`AGENTS.md`, `.cursor/rules`, its PR template); where the repo says otherwise, the repo wins, and say so.
 
 ## Rule 1: the PR is a draft
 
