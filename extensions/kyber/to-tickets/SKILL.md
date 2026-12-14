@@ -2,8 +2,8 @@
 name: to-tickets
 description: "Kyber team extension of the to-tickets skill: approved slices are published to Jira through the Jira batch add-on, with native Blocks links, a Ready for agent line instead of a triage label, and a tickets graph file next to the spec. The router loads it in place of to-tickets; it never triggers on its own."
 metadata:
-  kyber-version: "1"
-  origin: personal
+  kyber-version: "2"
+  origin: kyber
   extends: to-tickets
 ---
 

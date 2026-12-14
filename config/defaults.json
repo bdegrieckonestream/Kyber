@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "checkins": "heavy",
+  "checkins": "moderate",
   "disabled": {
     "skills": ["typescript-best-practices"],
     "playbooks": ["autopilot-stack", "autopilot-full"]

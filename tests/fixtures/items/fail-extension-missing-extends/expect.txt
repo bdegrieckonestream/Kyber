@@ -1,0 +1,1 @@
+metadata.extends is missing; set it to the base skill 'demo-skill'

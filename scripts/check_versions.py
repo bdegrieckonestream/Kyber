@@ -8,16 +8,16 @@ Compares HEAD with its merge base against --base (design section 8):
    `kyber-version` than at the base. Added items need no base version.
 2. Any change bumps `.cursor-plugin/plugin.json` by at least the level the
    change requires:
-   - major: a change under the router skill (the skill folder holding
-     playbooks/), or a `config/schema.json` schemaVersion change;
-   - minor: an added, removed or changed playbook, an added or removed skill,
-     any other `config/schema.json` change;
-   - patch: a changed skill, or any change outside items.
+   - major: a change under a router skill (`kyber`, or a skill folder
+     holding playbooks/), or a `config/schema.json` schemaVersion change;
+   - minor: an added, removed or changed playbook, an added or removed skill
+     or extension skill, any other `config/schema.json` change;
+   - patch: a changed skill or extension skill, or any change outside items.
    While the base is below 1.0.0, a minor bump satisfies a major requirement
    (SemVer 0.y.z: breaking changes bump the minor).
 3. `CHANGELOG.md` has a `## <new version>` section with one line per changed
    item, e.g. "- playbook `feature` v1 → v2: ...", "- skill `foo` v1: added",
-   "- skill `bar` removed".
+   "- skill `bar` removed", "- extension `kyber/pr` v1 → v2: ...".
 4. A changed playbook whose body changed but whose `description` did not has
    "description still accurate" in its CHANGELOG line. Upstream re-syncs
    (a changed `metadata.upstream-commit`) are exempt.
@@ -34,7 +34,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from kyber_items import (
+    EXTENSION,
     PLAYBOOK,
+    ROUTER,
     SKILL,
     FrontmatterError,
     ItemRef,
@@ -170,7 +172,7 @@ def changelog_section(text: str, version: str) -> str | None:
 
 def check_items(git: Git, base: str, head: str, paths: list[str], report: Report) -> None:
     base_tree, head_tree = git.tree(base), git.tree(head)
-    routers = {
+    routers = {ROUTER} | {
         p.split("/")[1]
         for p in base_tree | head_tree
         if p.startswith("skills/") and len(p.split("/")) > 3 and p.split("/")[2] == "playbooks"
@@ -188,6 +190,8 @@ def check_items(git: Git, base: str, head: str, paths: list[str], report: Report
             level, why = MAJOR, "router changed"
         elif item.kind == PLAYBOOK:
             level, why = MINOR, "playbook changed"
+        elif item.kind == EXTENSION:
+            level, why = PATCH, "extension changed"
         else:
             level, why = PATCH, "skill changed"
 
@@ -273,7 +277,7 @@ def check(repo: Path, base_ref: str) -> Report:
     else:
         lines = [line.strip() for line in section.splitlines() if line.strip().startswith("- ")]
         for item, version in report.changelog_lines:
-            prefix = f"- {item.kind} `{item.name}`"
+            prefix = f"- {item.kind} `{item.label}`"
             matching = [line for line in lines if line.startswith(prefix)]
             if version is None:
                 ok = any(re.search(r"\bremoved\b", line, re.I) for line in matching)
@@ -284,7 +288,7 @@ def check(repo: Path, base_ref: str) -> Report:
             if not ok:
                 report.errors.append(f"{CHANGELOG} section {head_version} needs a line like '{want}'")
         for item in report.stale_descriptions:
-            prefix = f"- {item.kind} `{item.name}`"
+            prefix = f"- {item.kind} `{item.label}`"
             if not any(line.startswith(prefix) and DESCRIPTION_OK.search(line) for line in lines):
                 report.errors.append(
                     f"{item} body changed but its frontmatter description did not; update the description "

@@ -2,6 +2,24 @@
 
 One section per plugin release, one line per item bump. Plugin versions follow SemVer: major for a router or `config/schema.json` `schemaVersion` change, minor for a new or changed playbook or a new skill, patch for small skill fixes.
 
+## 0.4.0
+
+The `/kyber` router (phase 3). It runs on `poteto-mode` without editing it: Kyber's rules sit on top and win where they differ.
+
+- skill `kyber` v1: added (router). `/kyber <task>` resolves the config, loads `poteto-mode`, routes past disabled playbooks and skills, tags each step with a checkpoint and stops only where the check-in level says, with one batched form per stop. Evidence before claims goes on every `verify` step. Hard limits hold at every level: no merges, no pushes to the default branch, and a stop before any write outside the repo. Vendored `playbooks/<name>.md` paths map to `playbooks/<name>/PLAYBOOK.md`. The resolved roles stand in for `pstack-models.mdc` and travel into every kickoff with `skills/kyber/worker.md`, and subagents run as `generalPurpose` because Kyber ships no `poteto-agent`. `/kyber setup` detects model slugs, validates the merged config, asks check-in level, budget and handle in one form, and writes only non-default keys to `~/.kyber/config.json`.
+- `skills/kyber/scripts/kyber_config.py`: merges `config/defaults.json` with `~/.kyber/config.json`, validates against the schema, applies `models.budget` (to default roles only) and `models.blocked`, checks slugs against the session's models, and resolves extensions personal, then team, then base. Standard library only.
+- playbook `babysit` v1 → v2: the `../references/bugbot-triage.md` link becomes `../../references/bugbot-triage.md`, since the playbook moved one folder deeper. Description still accurate.
+- extension `kyber/domain-modeling` v1 → v2: `origin: kyber`.
+- extension `kyber/grill-with-docs` v1 → v2: `origin: kyber`.
+- extension `kyber/pr` v1 → v2: `origin: kyber`.
+- extension `kyber/to-spec` v1 → v2: `origin: kyber`.
+- extension `kyber/to-tickets` v1 → v2: `origin: kyber`.
+- extension `bdegrieck/kyber` v1: added. Branch names: `bdegrieck/{TICKET}_{slug}` locally, `cursor/{TICKET}_{slug}` in the cloud.
+- `rules/kyber-start.mdc`: always-applied session-start nudge to start tasks with `/kyber`. `plugin.json` names `skills` and `rules`.
+- `config/defaults.json`: `checkins` defaults to `moderate` (decision 4).
+- `config/schema.json`: new `handle` key, the person whose `extensions/<handle>/` win over the team's; `kyber` is refused.
+- `scripts/check_items.py`, `check_versions.py`, `kyber_items.py`: new `kyber` origin for items written here for the team. `extensions/<owner>/<base>/SKILL.md` are items: `metadata.extends` must name the base skill, team extensions use `origin: kyber` and personal ones `origin: personal`, and changelog lines name them as ``extension `<owner>/<base>` ``. A change to the `kyber` skill counts as a router change.
+
 ## 0.3.0
 
 Matt Pocock's skills, vendored verbatim from `mattpocock/skills@26fa27ad68141638ee4bc87a99b37dbca79a13da`. Only the frontmatter `metadata` gains kyber's provenance keys; every other file is byte-identical to upstream.

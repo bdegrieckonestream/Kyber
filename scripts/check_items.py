@@ -1,4 +1,4 @@
-"""Check that every skill and playbook carries complete origin metadata.
+"""Check that every skill, playbook and extension skill carries complete origin metadata.
 
 Usage: python scripts/check_items.py [--root DIR]
 
@@ -9,12 +9,17 @@ Rules (design section 8):
   other keys an upstream skill ships, such as a nested `credits` map, are
   left as written;
 - `metadata.kyber-version` is a quoted positive integer, e.g. "1";
-- `metadata.origin` is pstack, matt, onestream-developer or personal;
-- unless origin is personal: `upstream-repo` (https URL), `upstream-path` and
-  `upstream-commit` (full 40-character SHA) are present;
-- personal items carry no upstream-* keys;
+- `metadata.origin` is pstack, matt, onestream-developer, kyber or personal;
+  kyber and personal items are authored here (kyber for the team, personal
+  for one person);
+- unless origin is kyber or personal: `upstream-repo` (https URL),
+  `upstream-path` and `upstream-commit` (full 40-character SHA) are present;
+- kyber and personal items carry no upstream-* keys;
 - `upstream-name`, when present, differs from `name` (it records a rename);
-- playbooks use the folder layout playbooks/<name>/PLAYBOOK.md.
+- playbooks use the folder layout playbooks/<name>/PLAYBOOK.md;
+- an extension skill at extensions/<owner>/<base>/SKILL.md has
+  `metadata.extends` equal to <base>, naming a skill in skills/, and its
+  origin is kyber when owner is kyber, else personal.
 """
 
 from __future__ import annotations
@@ -24,12 +29,13 @@ import re
 import sys
 from pathlib import Path
 
-from kyber_items import PLAYBOOK, FrontmatterError, ItemRef, discover, parse_frontmatter
+from kyber_items import EXTENSION, PLAYBOOK, SKILL, TEAM_OWNER, FrontmatterError, ItemRef, discover, parse_frontmatter
 
-ORIGINS = ("pstack", "matt", "onestream-developer", "personal")
+ORIGINS = ("pstack", "matt", "onestream-developer", "kyber", "personal")
+LOCAL_ORIGINS = ("kyber", "personal")
 UPSTREAM_REQUIRED = ("upstream-repo", "upstream-path", "upstream-commit")
 UPSTREAM_KEYS = UPSTREAM_REQUIRED + ("upstream-name",)
-KYBER_KEYS = ("kyber-version", "origin") + UPSTREAM_KEYS
+KYBER_KEYS = ("kyber-version", "origin", "extends") + UPSTREAM_KEYS
 SHA = re.compile(r"[0-9a-f]{40}")
 NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 
@@ -74,10 +80,15 @@ def check_item(root: Path, item: ItemRef) -> list[str]:
         errors.append(f"metadata.origin {origin!r} must be one of {', '.join(ORIGINS)}")
         return errors
 
-    if origin == "personal":
+    if item.kind == EXTENSION:
+        errors += check_extension(root, item, metadata)
+    elif "extends" in metadata:
+        errors.append("metadata.extends is set, but only extensions/<owner>/<base>/SKILL.md may extend a skill")
+
+    if origin in LOCAL_ORIGINS:
         for key in UPSTREAM_KEYS:
             if key in metadata:
-                errors.append(f"metadata.{key} is set but origin is personal")
+                errors.append(f"metadata.{key} is set but origin is {origin}")
         return errors
 
     for key in UPSTREAM_REQUIRED:
@@ -91,6 +102,24 @@ def check_item(root: Path, item: ItemRef) -> list[str]:
         errors.append(f"metadata.upstream-commit {commit!r} must be a full 40-character lowercase SHA")
     if "upstream-name" in metadata and metadata["upstream-name"] == name:
         errors.append("metadata.upstream-name equals name; set it only when the item was renamed")
+    return errors
+
+
+def check_extension(root: Path, item: ItemRef, metadata: dict) -> list[str]:
+    errors: list[str] = []
+    want_origin = "kyber" if item.owner == TEAM_OWNER else "personal"
+    if metadata.get("origin") != want_origin:
+        errors.append(
+            f"metadata.origin is {metadata.get('origin')!r}; an extension under extensions/{item.owner}/ "
+            f"must use origin {want_origin}"
+        )
+    extends = metadata.get("extends")
+    if extends is None:
+        errors.append(f"metadata.extends is missing; set it to the base skill {item.name!r}")
+    elif extends != item.name:
+        errors.append(f"metadata.extends is {extends!r}, expected the folder name {item.name!r}")
+    elif not (root / "skills" / item.name / "SKILL.md").is_file():
+        errors.append(f"metadata.extends names {item.name!r}, but skills/{item.name}/SKILL.md does not exist")
     return errors
 
 
@@ -108,8 +137,11 @@ def run(root: Path) -> list[str]:
             problems.append(f"{item.entry}: {error}")
     for path in flat_playbooks(root):
         problems.append(f"{path}: playbooks must live in their own folder as playbooks/<name>/PLAYBOOK.md")
-    skills = sum(1 for i in items if i.kind != PLAYBOOK)
-    print(f"check_items: {skills} skills, {len(items) - skills} playbooks checked")
+    count = {kind: sum(1 for i in items if i.kind == kind) for kind in (SKILL, PLAYBOOK, EXTENSION)}
+    print(
+        f"check_items: {count[SKILL]} skills, {count[PLAYBOOK]} playbooks, "
+        f"{count[EXTENSION]} extensions checked"
+    )
     return problems
 
 

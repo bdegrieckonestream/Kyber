@@ -2,8 +2,8 @@
 name: grill-with-docs
 description: "Kyber team extension of the grill-with-docs skill: the grill is recorded in a docs/worklog session as it goes, and settled terms and decisions are promoted to the glossary and ADRs by the team's rules. The router loads it in place of grill-with-docs; it never triggers on its own."
 metadata:
-  kyber-version: "1"
-  origin: personal
+  kyber-version: "2"
+  origin: kyber
   extends: grill-with-docs
 ---
 

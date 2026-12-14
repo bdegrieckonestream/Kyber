@@ -1,8 +1,9 @@
 """Shared helpers for the kyber CI checks: find items and read their frontmatter.
 
-An item is a skill (skills/<name>/SKILL.md) or a playbook
-(skills/<router>/playbooks/<name>/PLAYBOOK.md). A skill folder that holds a
-playbooks/ directory is the router.
+An item is a skill (skills/<name>/SKILL.md), a playbook
+(skills/<router>/playbooks/<name>/PLAYBOOK.md) or an extension skill
+(extensions/<owner>/<base-skill>/SKILL.md). The `kyber` skill and any skill
+folder that holds a playbooks/ directory are routers.
 """
 
 from __future__ import annotations
@@ -14,6 +15,9 @@ import yaml
 
 SKILL = "skill"
 PLAYBOOK = "playbook"
+EXTENSION = "extension"
+ROUTER = "kyber"
+TEAM_OWNER = "kyber"
 
 
 class FrontmatterError(ValueError):
@@ -27,15 +31,27 @@ class ItemRef(NamedTuple):
 
     @property
     def entry(self) -> str:
-        return f"{self.folder}/{'SKILL.md' if self.kind == SKILL else 'PLAYBOOK.md'}"
+        return f"{self.folder}/{'PLAYBOOK.md' if self.kind == PLAYBOOK else 'SKILL.md'}"
+
+    @property
+    def owner(self) -> str | None:
+        """The extensions/<owner>/ folder an extension lives in, else None."""
+        return self.folder.split("/")[1] if self.kind == EXTENSION else None
+
+    @property
+    def label(self) -> str:
+        """How CHANGELOG lines and messages name the item: `<owner>/<base>` for extensions."""
+        return f"{self.owner}/{self.name}" if self.kind == EXTENSION else self.name
 
     def __str__(self) -> str:
-        return f"{self.kind} `{self.name}`"
+        return f"{self.kind} `{self.label}`"
 
 
 def item_for_path(path: str) -> ItemRef | None:
     """Map a repo-relative POSIX path to the item that owns it, or None."""
     parts = PurePosixPath(path).parts
+    if len(parts) >= 4 and parts[0] == "extensions":
+        return ItemRef(EXTENSION, parts[2], "/".join(parts[:3]))
     if len(parts) < 3 or parts[0] != "skills":
         return None
     skill = parts[1]
@@ -47,18 +63,18 @@ def item_for_path(path: str) -> ItemRef | None:
 def discover(root: Path) -> list[ItemRef]:
     items: list[ItemRef] = []
     skills = root / "skills"
-    if not skills.is_dir():
-        return items
-    for entry in sorted(skills.glob("*/SKILL.md")):
-        items.append(ItemRef(SKILL, entry.parent.name, f"skills/{entry.parent.name}"))
-    for entry in sorted(skills.glob("*/playbooks/*/PLAYBOOK.md")):
-        folder = entry.parent.relative_to(root).as_posix()
-        items.append(ItemRef(PLAYBOOK, entry.parent.name, folder))
+    if skills.is_dir():
+        for entry in sorted(skills.glob("*/SKILL.md")):
+            items.append(ItemRef(SKILL, entry.parent.name, f"skills/{entry.parent.name}"))
+        for entry in sorted(skills.glob("*/playbooks/*/PLAYBOOK.md")):
+            folder = entry.parent.relative_to(root).as_posix()
+            items.append(ItemRef(PLAYBOOK, entry.parent.name, folder))
+    extensions = root / "extensions"
+    if extensions.is_dir():
+        for entry in sorted(extensions.glob("*/*/SKILL.md")):
+            folder = entry.parent.relative_to(root).as_posix()
+            items.append(ItemRef(EXTENSION, entry.parent.name, folder))
     return items
-
-
-def is_router(root: Path, skill_folder: str) -> bool:
-    return (root / skill_folder / "playbooks").is_dir()
 
 
 def parse_frontmatter(text: str) -> dict:

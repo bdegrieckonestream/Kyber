@@ -1,0 +1,1 @@
+an extension under extensions/kyber/ must use origin kyber

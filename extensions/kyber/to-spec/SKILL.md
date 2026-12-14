@@ -2,8 +2,8 @@
 name: to-spec
 description: "Kyber team extension of the to-spec skill: the spec is a file in the session's docs/worklog folder, never an issue-tracker item, and gets no triage label. The router loads it in place of to-spec; it never triggers on its own."
 metadata:
-  kyber-version: "1"
-  origin: personal
+  kyber-version: "2"
+  origin: kyber
   extends: to-spec
 ---
 

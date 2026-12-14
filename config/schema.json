@@ -14,6 +14,12 @@
       "description": "heavy pauses at every [checkpoint]; moderate at requirements, spec and pr; none never.",
       "enum": ["heavy", "moderate", "none"]
     },
+    "handle": {
+      "description": "Your extensions/<handle>/ folder. Your extension of a skill wins over the team's (extensions/kyber/). Unset means no personal extensions.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$",
+      "not": { "const": "kyber" }
+    },
     "disabled": {
       "description": "Skills and playbooks the router skips. They stay installed.",
       "type": "object",

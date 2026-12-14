@@ -2,8 +2,8 @@
 name: pr
 description: "Kyber team extension of the pr skill: the repo's PR template is the body, the PR opens as a draft, the repo's PR validator runs offline on the drafted body first, and UI PRs get the os-test-ui question. The router loads it in place of pr; it never triggers on its own."
 metadata:
-  kyber-version: "1"
-  origin: personal
+  kyber-version: "2"
+  origin: kyber
   extends: pr
 ---
 
