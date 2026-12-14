@@ -2,6 +2,26 @@
 
 One section per plugin release, one line per item bump. Plugin versions follow SemVer: major for a router or `config/schema.json` `schemaVersion` change, minor for a new or changed playbook or a new skill, patch for small skill fixes.
 
+## 0.6.0
+
+Phase 9: a next-step helper, the team docs standard, the opt-in DesignFlow pair, `core-design-patterns` for team Python repos, and Ben's keepers. No vendored file changes; every customization is an extension skill.
+
+- skill `kyber-help` v1: added. `/kyber-help` says what to do next and picks the playbook, skill or principle for a situation, then hands back one prompt without starting the work. Built on pstack `poteto-help` (situation map, frontmatter fallback for skills missing from its table, one batched question when the need is unclear), plus `ask-matt`'s idea-to-merged flow map, a repo-state check, and `ketchup`'s list of what waits on Ben. Respects the run block: disabled playbooks and skills are never offered. `scripts/kyber_state.py` (standard library only) reads the branch, worklog sessions, the newest spec and `XXXX-tickets.json` (frontier, skipped, blocked, cycles; `--done` for tickets Jira says are Done) and unfinished Kyber runs for the repo, and names the stage.
+- skill `core-design-patterns` v1: added, vendored verbatim from `DataSenseSoftware/onestream-developer@b4c5cc9`.
+- skill `core-designflow-structure` v1: added, vendored verbatim from `DataSenseSoftware/onestream-developer@b4c5cc9`. Opt-in.
+- skill `core-designflow-juval-lowy-critic` v1: added, vendored verbatim from `DataSenseSoftware/onestream-developer@b4c5cc9`. Opt-in.
+- skill `os-react-rollover` v1: added, personal, ported from `ben-datasense-workflows@609e2b8`. Setup, feedback and the stage 6 review step now point at Kyber instead of ben-datasense-workflows.
+- skill `os-guide-triage` v1: added, personal, ported from `ben-datasense-workflows@609e2b8` unchanged apart from metadata.
+- skill `fix-xperiflow` v1: added, personal, ported from `ben-datasense-workflows@609e2b8` unchanged apart from metadata.
+- skill `sync-repos` v1: added, personal, ported from `ben-datasense-workflows@609e2b8`. The script and test commands use the skill's own folder.
+- extension `kyber/technical-writing` v1: added. onestream-developer's `core-docs-write`, `core-docs-review` and `core-docs-structure` on top of pstack's standard: "people, not users", American spelling, the `docs/` folder per Diátaxis mode, protected `docs/contributing/`, README and CONTRIBUTING shape, and the doc review procedure (numbered issues; on a PR, one `COMMENT` review with no summary body, posted after Ben confirms). `technical-writing` wins on tone; the Metabase and `yarn prettier` leftovers are dropped. Those three osdev skills are not shipped.
+- extension `kyber/core-design-patterns` v1: added. Applies the skill only in a team Python repo (Python package root plus onestream-developer's architecture rules or skills in the repo), where the repo's rules win over `codebase-design` and the subtract-first principles; elsewhere it's skipped for those, unless Ben names it.
+- extension `kyber/core-designflow-structure` v1: added. Runs only when Ben asks for a DesignFlow or the work is in a `designflows/<name>/` folder; a playbook's design step uses `architect`.
+- extension `kyber/core-designflow-juval-lowy-critic` v1: added. Reviews DesignFlow artifacts only, on request; maps the critic's `core-al-agents-worklog` reference to the `domain-modeling` extension's worklog rules.
+- `rules/kyber-scoped-skills.mdc`: always-applied rule that sends the three onestream-developer skills through their extension's gate outside `/kyber` too.
+- `tests/test_kyber_state.py`: stage, frontier, cycle, open-run and CLI tests for `kyber_state.py`.
+- `README.md`: `/kyber-help`, the new extensions, opt-in and repo-scoped skills, personal skills, and license notes.
+
 ## 0.5.0
 
 Run records and feedback capture (phase 4). Kyber's own router files carry the wiring; no vendored file changes.

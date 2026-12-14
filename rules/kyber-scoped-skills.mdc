@@ -1,0 +1,6 @@
+---
+description: Kyber's opt-in and repo-scoped skills follow their team extension's gate, even outside /kyber
+alwaysApply: true
+---
+
+`core-design-patterns` applies only in team Python repos, and `core-designflow-structure` and `core-designflow-juval-lowy-critic` run only when asked for. Before using any of the three, even outside `/kyber`, read its Kyber team extension at `../extensions/kyber/<skill>/SKILL.md` (relative to this rule) and follow it.

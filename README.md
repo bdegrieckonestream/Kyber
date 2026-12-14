@@ -4,7 +4,7 @@ kyber is a Cursor plugin that gives agent work one front door. Type `/kyber <tas
 
 ## Status
 
-Version `0.2.0` added pstack, vendored verbatim from `cursor/plugins@69cc683`: the `poteto-mode` router with its 22 playbooks under `skills/poteto-mode/playbooks/`, and the 39 skills they use. Version `0.3.0` added Matt Pocock's skills, vendored verbatim, and the team extension skills on top of them. Version `0.4.0` added the `/kyber` router (`skills/kyber/`) and `/kyber setup`. Version `0.5.0` adds run records and feedback capture. The day-one playbooks and the retro arrive in later phases; see `CHANGELOG.md`.
+Version `0.2.0` added pstack, vendored verbatim from `cursor/plugins@69cc683`: the `poteto-mode` router with its 22 playbooks under `skills/poteto-mode/playbooks/`, and the 39 skills they use. Version `0.3.0` added Matt Pocock's skills, vendored verbatim, and the team extension skills on top of them. Version `0.4.0` added the `/kyber` router (`skills/kyber/`) and `/kyber setup`. Version `0.5.0` added run records and feedback capture. Version `0.6.0` adds `/kyber-help`, the team docs standard on `technical-writing`, the opt-in DesignFlow pair, `core-design-patterns` for team Python repos, and Ben's personal skills. The day-one playbooks and the retro arrive in later phases; see `CHANGELOG.md`.
 
 ## The router
 
@@ -12,7 +12,9 @@ Version `0.2.0` added pstack, vendored verbatim from `cursor/plugins@69cc683`: t
 
 `/kyber setup` detects the model slugs the session can use, validates the merged config, asks for the check-in level, budget and handle in one form, and writes only the keys that differ from the defaults to `~/.kyber/config.json`.
 
-`rules/kyber-start.mdc` is an always-applied rule that tells agents to start tasks with `/kyber`.
+`rules/kyber-start.mdc` is an always-applied rule that tells agents to start tasks with `/kyber`. `rules/kyber-scoped-skills.mdc` makes the opt-in and repo-scoped skills below follow their team extension's gate outside `/kyber` too.
+
+`/kyber-help` answers "what should I do next?" without starting the work. `skills/kyber-help/scripts/kyber_state.py` reads the repo (branch, worklog sessions, the newest spec and ticket graph with its frontier, unfinished Kyber runs) and names a stage on the path from idea to merged; the skill maps that stage to the next prompt and hands it back. It also routes "which skill fits?" questions, skipping anything disabled in the config.
 
 Vendored text still names playbooks by their upstream path, `playbooks/<name>.md`. The router maps that to `playbooks/<name>/PLAYBOOK.md`, so the vendored files stay as upstream wrote them. The one exception is `babysit`, whose file-relative `../references/` link became `../../references/` when the playbook moved into its folder.
 
@@ -28,7 +30,14 @@ Records are written to the plugin folder when it's a writable clone of this repo
 
 `skills/<name>/SKILL.md` holds vendored skills. Their text is upstream's, unedited; the frontmatter `metadata` records `origin`, `upstream-repo`, `upstream-path` and the full `upstream-commit`. Skills written in this repo use `origin: kyber` (for the team, such as the router) or `origin: personal` (one person's) and carry no `upstream-*` keys.
 
-`extensions/<owner>/<base-skill>/SKILL.md` holds extension skills, the only way to customize a vendored skill. Each one names its base skill, uses it unchanged, and adds rules that take precedence. Owner is `kyber` for team extensions (`origin: kyber`) and a person's handle for personal ones (`origin: personal`); `metadata.extends` names the base skill. Extensions sit outside `skills/`, so Cursor doesn't load them on their own; the router swaps one in when its base skill fires, picking the person's extension (from the `handle` config key) over the team's over the base. Team extensions today: `pr`, `domain-modeling`, `grill-with-docs`, `to-spec`, `to-tickets`. Personal: `bdegrieck/kyber` (branch names).
+`extensions/<owner>/<base-skill>/SKILL.md` holds extension skills, the only way to customize a vendored skill. Each one names its base skill, uses it unchanged, and adds rules that take precedence. Owner is `kyber` for team extensions (`origin: kyber`) and a person's handle for personal ones (`origin: personal`); `metadata.extends` names the base skill. Extensions sit outside `skills/`, so Cursor doesn't load them on their own; the router swaps one in when its base skill fires, picking the person's extension (from the `handle` config key) over the team's over the base. Team extensions today: `pr`, `domain-modeling`, `grill-with-docs`, `to-spec`, `to-tickets`, `technical-writing` (onestream-developer's docs layout, "people, not users", and its doc review procedure), `core-design-patterns`, `core-designflow-structure`, `core-designflow-juval-lowy-critic`. Personal: `bdegrieck/kyber` (branch names).
+
+Three skills come from onestream-developer (`DataSenseSoftware/onestream-developer@b4c5cc9`, `origin: onestream-developer`), vendored like the others:
+
+- `core-designflow-structure` and `core-designflow-juval-lowy-critic` are **opt-in**: no playbook calls them, and their extensions let them run only when Ben asks for a DesignFlow or the work is inside a `designflows/<name>/` folder. A playbook's design step uses `architect`.
+- `core-design-patterns` applies only in **team Python repos**, where onestream-developer's architecture rules are the house standard. Its extension checks the repo first; elsewhere it's skipped in favor of `codebase-design` and the subtract-first principles.
+
+Ben's own skills ship as `origin: personal` in `skills/`: `os-react-rollover`, `os-guide-triage`, `fix-xperiflow` and `sync-repos`, ported from `ben-datasense-workflows@609e2b8`. Each keeps its own `feedback.md` where it had one.
 
 ## Install locally
 
@@ -106,5 +115,7 @@ python scripts/check_versions.py --base origin/main   # after committing
 
 kyber vendors MIT-licensed work. The notices are in `licenses/`:
 
-- `licenses/pstack-MIT.txt`: pstack, Copyright (c) 2026 Lauren Tan
-- `licenses/mattpocock-MIT.txt`: Matt Pocock's skills, Copyright (c) 2026 Matt Pocock. Identical to the `LICENSE` of `mattpocock/skills` at the pinned commit; it covers `codebase-design`, `code-review`, `domain-modeling`, `grilling`, `grill-with-docs`, `implement`, `implement-spec`, `improve-codebase-architecture`, `pr`, `tdd`, `to-spec` and `to-tickets`
+- `licenses/pstack-MIT.txt`: pstack, Copyright (c) 2026 Lauren Tan. `kyber-help` is adapted from pstack's `poteto-help`
+- `licenses/mattpocock-MIT.txt`: Matt Pocock's skills, Copyright (c) 2026 Matt Pocock. Identical to the `LICENSE` of `mattpocock/skills` at the pinned commit; it covers `codebase-design`, `code-review`, `domain-modeling`, `grilling`, `grill-with-docs`, `implement`, `implement-spec`, `improve-codebase-architecture`, `pr`, `tdd`, `to-spec` and `to-tickets`, plus the flow map `kyber-help` adapts from `ask-matt`
+
+The onestream-developer skills are vendored from an internal DataSenseSoftware repo, which ships no license file.
