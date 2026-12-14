@@ -10,6 +10,7 @@ permissions:
 
 env:
   CURSOR_PLUGIN_SCHEMA: https://raw.githubusercontent.com/cursor/plugins/69cc6836c79e0fe9ec02748f638d76b2caf0f554/schemas/plugin.schema.json
+  CURSOR_MARKETPLACE_SCHEMA: https://raw.githubusercontent.com/cursor/plugins/69cc6836c79e0fe9ec02748f638d76b2caf0f554/schemas/marketplace.schema.json
 
 jobs:
   validate:
@@ -69,6 +70,16 @@ jobs:
 
       - name: plugin.json matches the Cursor plugin manifest schema
         run: check-jsonschema --schemafile "$CURSOR_PLUGIN_SCHEMA" .cursor-plugin/plugin.json
+
+      - name: marketplace.json matches the Cursor marketplace schema and lists this plugin
+        run: |
+          check-jsonschema --schemafile "$CURSOR_MARKETPLACE_SCHEMA" .cursor-plugin/marketplace.json
+          python - <<'EOF'
+          import json
+          entries = json.load(open(".cursor-plugin/marketplace.json"))["plugins"]
+          manifest = json.load(open(".cursor-plugin/plugin.json"))
+          assert [(e["name"], e["source"]) for e in entries] == [(manifest["name"], ".")], entries
+          EOF
 
       - name: plugin.json is named kyber, has a SemVer version, and CHANGELOG has its section
         run: |

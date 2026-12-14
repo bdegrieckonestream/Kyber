@@ -96,6 +96,7 @@ function Install-Kyber {
 
     Write-Host ''
     Write-Host 'Next: restart Cursor (or run Developer: Reload Window), then run /kyber setup.'
+    Write-Host 'If kyber is not listed under Customize, your team may block local plugins: see "If kyber doesn''t show up" in the README.'
 }
 
 Install-Kyber

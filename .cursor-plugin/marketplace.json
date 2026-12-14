@@ -1,0 +1,11 @@
+{
+  "name": "kyber",
+  "owner": { "name": "Ben DeGrieck" },
+  "plugins": [
+    {
+      "name": "kyber",
+      "source": ".",
+      "description": "One front door for agent work: route a task to a playbook, run its steps, prove the result."
+    }
+  ]
+}

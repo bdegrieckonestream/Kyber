@@ -2,6 +2,15 @@
 
 One section per plugin release, one line per item bump. Plugin versions follow SemVer: major for a router or `config/schema.json` `schemaVersion` change, minor for a new or changed playbook or a new skill, patch for small skill fixes.
 
+## 0.12.1
+
+Install fix. Cursor could only load Kyber from `plugins/local`, which a Teams or Enterprise admin can switch off without any message. The repo now also imports as a marketplace, the way the working `adlc` plugin does. No skill or playbook changed.
+
+- `.cursor-plugin/marketplace.json`: added, listing the one plugin `kyber` at the repo root, so **Customize > From GitHub Repository** can install it.
+- `.github/workflows/ci.yml`: validates `marketplace.json` against Cursor's marketplace schema and checks it lists the plugin in `plugin.json`.
+- `README.md`: "Install from GitHub instead of a local clone" and "If kyber doesn't show up" under **Install and update**: how to read the plugin log (the `userLocal` flag), the admin setting, and why single skills in `~/.cursor/skills` don't work.
+- `scripts/install.sh`, `scripts/install.ps1`: the closing message points to the README section.
+
 ## 0.12.0
 
 The retro playbook (phase 7). Feedback and usage now feed back into Kyber, its team layers and the user's own setup, through draft PRs a person approves. The retro reads the records folders, never the plugin's own `feedback/` or `usage/`; sends each change to the repo that owns the item; and writes its bottleneck report into the records folder. It wires in no personal or team skill and ships no seeded output.

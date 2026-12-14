@@ -142,6 +142,25 @@ After restarting, open **Customize**: **kyber** should be listed among the plugi
 - `/kyber setup` asks your check-in level, budget, handle and records folder. It can also add a team layer: name a layer repo such as `bdegrieckonestream/Kyber-OneStream`, and setup clones it into `~/.kyber/layers/`, runs the layer's `scripts/link_*.py` (Kyber-OneStream links your onestream-developer checkout), and adds it to `layers`.
 - `/kyber setup update` (or `/kyber update`) pulls the latest Kyber and reports the old and new version. Rerunning the install command does the same.
 
+### Install from GitHub instead of a local clone
+
+The repo also carries `.cursor-plugin/marketplace.json`, so Cursor can import it the way it imports any plugin repo (the same shape as `aidendixon13/adlc-plugin`, which installs the `adlc` plugin this way). In **Customize**, choose **From GitHub Repository** and enter `bdegrieckonestream/Kyber`, then install **kyber**. Cursor keeps its own copy under `~/.cursor/plugins/cache/`; the repo is private, so Cursor needs GitHub access to it. An import like this works where a local clone doesn't, and the reverse.
+
+### If kyber doesn't show up
+
+A clone in `plugins/local` is only read when your team allows local plugin imports. On a Teams or Enterprise plan with the switch off, Cursor skips `plugins/local` entirely and says nothing, however correct the clone is. The switch is **Allow Local Plugin Imports** (Dashboard > Settings > Security & Identity > Marketplace and Plugins), off by default on Enterprise. It is separate from the one behind "Third-party plugin imports are disabled by team admin settings", which blocks importing a repo or marketplace from GitHub. A plugin that is listed under **Customize** came in through a marketplace, not through `plugins/local`, so seeing others there doesn't mean local loading works.
+
+1. Open **Output** and pick the Cursor plugin channel. A line like `userLocal=false ... total=0 plugins` means local plugins are off for your team. `userLocal=true` with no kyber means a layout problem: check that `plugins/local/kyber/.cursor-plugin/plugin.json` exists and that the clone isn't nested one folder deeper. <!-- pragma: allowlist secret -->
+2. If **Include third-party Plugins, Skills, and other configs** is off in settings, turn it on and run **Developer: Reload Window**.
+
+What works when local imports are off:
+
+- Install from GitHub, as above, if your team allows third-party imports.
+- Ask a team admin to turn on **Allow Local Plugin Imports**, then reload the window. Nothing in the clone changes.
+- Ask a team admin to add this repo to your team's marketplace (Dashboard > Plugins & MCPs); it then installs from **Customize** like any other plugin.
+
+Kyber doesn't support loading single skills out of `~/.cursor/skills` or `~/.claude/skills`. Its skills read each other and `config/`, `PRINCIPLES.md` and `extensions/` by their place in the plugin folder, and its rules only load with the plugin.
+
 ## Configuration
 
 `config/defaults.json` ships the defaults. `config/schema.json` describes the shape. Per-user overrides live outside the repo in `~/.kyber/config.json` (or `$KYBER_HOME/config.json`) and merge over the defaults: objects key by key, while lists and values replace. `/kyber setup` writes that file; `python3 skills/kyber/scripts/kyber_config.py resolve` prints what a run will use.

@@ -73,3 +73,4 @@ fi
 
 say ""
 say "Next: restart Cursor (or run Developer: Reload Window), then run /kyber setup."
+say "If kyber isn't listed under Customize, your team may block local plugins: see \"If kyber doesn't show up\" in the README."
