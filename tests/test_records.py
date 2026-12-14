@@ -162,10 +162,11 @@ def plugin(tmp_path: Path, monkeypatch) -> Path:
     root = tmp_path / "plugin"
     (root / ".cursor-plugin").mkdir(parents=True)
     (root / ".cursor-plugin" / "plugin.json").write_text('{"version": "0.5.0"}', encoding="utf-8")
-    for folder, version in (("skills/kyber", 2), ("skills/tdd", 1), ("skills/pr", 3), ("skills/poteto-mode/playbooks/bug-fix", 1), ("extensions/kyber/pr", 4)):
+    for folder, version in (("skills/kyber", 2), ("skills/tdd", 1), ("skills/pr", 3), ("skills/poteto-mode/playbooks/bug-fix", 1), ("extensions/base/pr", 4)):
         entry = root / folder / ("PLAYBOOK.md" if "playbooks" in folder else "SKILL.md")
         entry.parent.mkdir(parents=True)
         entry.write_text(f'---\nname: x\nmetadata:\n  kyber-version: "{version}"\n---\n', encoding="utf-8")
+    shutil.copytree(REPO_ROOT / "config", root / "config")
     (root / "feedback").mkdir()
     monkeypatch.setenv("KYBER_HOME", str(tmp_path / "home"))
     monkeypatch.delenv("KYBER_RECORDS", raising=False)
@@ -194,7 +195,7 @@ def test_full_run_writes_record_usage_and_feedback(plugin, monkeypatch, capsys):
     run_id = capsys.readouterr().out.strip()
     assert kr.RUN_ID.fullmatch(run_id)
 
-    assert cli(plugin, "use", "--run", run_id, "tdd", "kyber/pr") == 0
+    assert cli(plugin, "use", "--run", run_id, "tdd", "base/pr") == 0
     assert cli(plugin, "step", "--run", run_id, "start", "1", "Restate the goal", "--checkpoint", "requirements") == 0
     clock.tick(3)
     assert cli(plugin, "checkpoint", "--run", run_id, "requirements", "--outcome", "approved") == 0
@@ -212,10 +213,12 @@ def test_full_run_writes_record_usage_and_feedback(plugin, monkeypatch, capsys):
         "--savings", "30 min per UI run", "--fix", "Bake the sim into the image.",
     ) == 0
     entry = Path(capsys.readouterr().out.strip())
-    assert entry.parent == plugin / "feedback"
+    records = Path(krun.kyber_home()) / "records"
+    assert entry.parent == records / "feedback"
+    assert list((plugin / "feedback").iterdir()) == []
     fm = parse_frontmatter(entry.read_text(encoding="utf-8"))
     assert fm["run"] == run_id and fm["repo"] == "synapse" and fm["playbook"] == "bug-fix"
-    assert fm["items"] == {"skill/kyber": 2, "skill/tdd": 1, "skill/pr": 3, "playbook/bug-fix": 1, "extension/kyber/pr": 4}
+    assert fm["items"] == {"skill/kyber": 2, "skill/tdd": 1, "skill/pr": 3, "playbook/bug-fix": 1, "extension/base/pr": 4}
     assert fm["date"] == dt.date(2026, 12, 14)
 
     clock.tick(2)
@@ -224,18 +227,18 @@ def test_full_run_writes_record_usage_and_feedback(plugin, monkeypatch, capsys):
     assert "| 2 | Reproduce | verify |" in out and "| 2 | unfinished |" in out
     assert "Fix \\| export" in out
 
-    usage = plugin / "usage" / "2026-12.md"
+    usage = records / "usage" / "2026-12.md"
     text = usage.read_text(encoding="utf-8")
     assert kr.validate_usage(usage.name, text) == []
     assert text.splitlines()[-1] == (
-        f"| 2026-12-14T19:04Z | {run_id} | cloud | synapse | bug-fix | moderate | tdd, pr | kyber/pr "
+        f"| 2026-12-14T19:04Z | {run_id} | cloud | synapse | bug-fix | moderate | tdd, pr | base/pr "
         "| requirements=approved, pr=changed | 2 | 44 | pr | 0.5.0 |"
     )
     record = json.loads((Path(krun.kyber_home()) / "runs" / f"{run_id}.json").read_text(encoding="utf-8"))
     assert record["steps"][1]["attempts"] == 2
     assert record["feedback"] == [f"feedback/{entry.name}"]
     assert (Path(krun.kyber_home()) / "runs" / f"{run_id}.md").is_file()
-    assert check_records.run(plugin) == []
+    assert check_records.run(records) == []
 
     assert cli(plugin, "finish", "--run", run_id, "--outcome", "pr") == 2
     assert "already finished" in capsys.readouterr().err
@@ -248,7 +251,7 @@ def test_feedback_refuses_an_entry_ci_would_reject(plugin, capsys):
     )
     assert code == 2
     assert "defect entries need caught-at" in capsys.readouterr().err
-    assert list((plugin / "feedback").iterdir()) == []
+    assert not (Path(krun.kyber_home()) / "records" / "feedback").exists()
 
 
 def test_feedback_names_do_not_collide(plugin, capsys):
@@ -269,9 +272,12 @@ def test_update_folds_a_repeat_into_what_happened(plugin, tmp_path):
     assert check("2026-12-14-npm-ci-slow.md", text) == []
 
 
-def test_records_fall_back_to_kyber_home_when_plugin_has_no_feedback_folder(plugin):
-    shutil.rmtree(plugin / "feedback")
-    assert krun.records_root(None, plugin) == krun.kyber_home() / "records"
+def test_records_default_to_kyber_home_even_in_a_plugin_clone(plugin, monkeypatch, tmp_path):
+    assert (plugin / "feedback").is_dir()
+    assert krun.records_root(None) == krun.kyber_home() / "records"
+    monkeypatch.setenv("KYBER_RECORDS", str(tmp_path / "env"))
+    assert krun.records_root(None) == tmp_path / "env"
+    assert krun.records_root(tmp_path / "arg") == tmp_path / "arg"
 
 
 def git(repo: Path, *args: str) -> None:

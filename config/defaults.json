@@ -19,5 +19,6 @@
       "interrogate reviewers": ["claude-fable-5-2-high", "claude-opus-5-5-high-fast", "gemini-4-neon-xhigh"]
     },
     "blocked": []
-  }
+  },
+  "pr": { "draft": false }
 }

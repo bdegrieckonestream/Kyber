@@ -2,6 +2,25 @@
 
 One section per plugin release, one line per item bump. Plugin versions follow SemVer: major for a router or `config/schema.json` `schemaVersion` change, minor for a new or changed playbook or a new skill, patch for small skill fixes.
 
+## 0.6.0
+
+Layers and slots: Kyber becomes a generic base ([ADR-0006](docs/adr/0006-generic-base-with-team-and-personal-layers.md), superseding grill decisions 1 and 6). Team and personal content leaves the plugin; it is parked on branch `cursor/onestream-layer-seed-b343` (extensions) and at commit `06ed92b` (seeded feedback), planned for a `kyber/` layer in `datasensesoftware/onestream-developer` and for Ben's `~/.kyber/`.
+
+- skill `kyber` v2 → v3: extensions resolve personal (`~/.kyber/extensions/`), then each team layer in `layers` order, then `extensions/base/`. New **Layers** and **Slots** sections: `ui-proof`, `ticket-tracker`, `ticket-batch`, `docs-layout` and `branch-naming`, each filled by the user, else the first layer, else a generic fallback. Runs branch from `git.baseBranch` (else the repo default) and name branches through the personal router rules or the `branch-naming` slot. PRs are drafts only when `pr.draft` is on. Records go to the run block's `records` folder. Setup asks for team layers and the records folder; the handle is only the feedback author. "Ben" becomes "the user"; the hard limits name an issue tracker, chat, a wiki and email instead of Jira, Teams and Confluence. `worker.md` follows the same settings and slots.
+- extension `kyber/pr` removed: team rules (draft-only, OneStream PR template table, AIENG keys, `os-test-ui` question) move to the OneStream layer.
+- extension `kyber/domain-modeling` removed: worklog and ADR conventions move to the OneStream layer.
+- extension `kyber/grill-with-docs` removed: moves to the OneStream layer.
+- extension `kyber/to-spec` removed: moves to the OneStream layer.
+- extension `kyber/to-tickets` removed: Jira publishing moves to the OneStream layer.
+- extension `bdegrieck/kyber` removed: Ben's branch rule moves to `~/.kyber/extensions/kyber/`.
+- `skills/kyber/scripts/kyber_config.py`: `layers` (a layer folder or a repo with `kyber/kyber-layer.json`; first wins; broken or version-mismatched layers are skipped with a warning), layer config overlays under the user's config, slot resolution with layer-relative skill paths, `pr.draft`, `git.baseBranch`, `records`; `TEAM_OWNER` is gone. `setup` takes `--layers` and `--records`.
+- `skills/kyber/scripts/kyber_run.py`: records default to `~/.kyber/records/` (or `--records`, or `KYBER_RECORDS`); the plugin clone is never used on its own. Feedback `items` find extension versions through the layered search.
+- `config/schema.json`: new `layers`, `records`, `slots`, `pr.draft`, `git.baseBranch`; `handle` is only the feedback author (and `kyber` is no longer refused); `ticket.prompt` is tracker-neutral. `config/defaults.json`: `pr.draft` off. New `config/layer.schema.json` for `kyber-layer.json`, checked in CI.
+- `scripts/check_items.py`, `kyber_items.py`: the base plugin accepts only `extensions/base/` and origins `pstack`, `matt` and `kyber`; `onestream-developer` and `personal` are no longer base origins.
+- `feedback/`: the 43 seeded entries leave the repo (kept at `06ed92b`); the README documents the format only and drops Ben-specific wording. `usage/README.md` likewise.
+- `AGENTS.md`: glossary adds Base, Layer and Slot, and says "the user" instead of Ben. `plugin.json` drops the `onestream` keyword.
+- ADR-0006 added; ADR-0001 and ADR-0003 marked amended; grill decisions 1 and 6 marked superseded.
+
 ## 0.5.0
 
 Run records and feedback capture (phase 4). Kyber's own router files carry the wiring; no vendored file changes.

@@ -1,1 +1,1 @@
-needs a line like '- skill `demo-personal` removed'
+needs a line like '- skill `demo-local` removed'

@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/bdegrieckonestream/kyber/config/layer.schema.json",
+  "title": "kyber layer manifest",
+  "description": "Shape of kyber-layer.json, the file that makes a folder a Kyber team layer. A layerVersion change is a plugin major bump.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["layerVersion", "name"],
+  "properties": {
+    "layerVersion": { "const": 1 },
+    "name": {
+      "description": "The layer's name. Records and the run block label its extensions <name>/<base>.",
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$",
+      "not": {
+        "enum": ["base", "personal"]
+      }
+    },
+    "kyber": {
+      "description": "Kyber versions this layer works with, as space-separated comparators, for example \">=0.6.0 <1.0.0\". The router warns on a mismatch.",
+      "type": "string",
+      "pattern": "^(?:(?:>=|<=|>|<|=)\\d+\\.\\d+\\.\\d+)(?: (?:>=|<=|>|<|=)\\d+\\.\\d+\\.\\d+)*$"
+    },
+    "extensions": {
+      "description": "Folder, relative to this file, holding <base-skill>/SKILL.md extensions. Default extensions.",
+      "type": "string",
+      "minLength": 1
+    },
+    "records": {
+      "description": "Folder, relative to this file, holding the team's feedback/ and usage/. /kyber setup offers it; it's used only when you set records to it.",
+      "type": "string",
+      "minLength": 1
+    },
+    "config": {
+      "description": "Team defaults layered over Kyber's defaults and under your ~/.kyber/config.json. Only these keys; each must match config/schema.json.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "disabled": { "type": "object" },
+        "pr": { "type": "object" },
+        "git": { "type": "object" },
+        "ticket": { "type": "object" }
+      }
+    },
+    "slots": {
+      "description": "The layer's slot fills, in the shape config/schema.json gives slots.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ui-proof": { "type": "object" },
+        "ticket-tracker": { "type": "object" },
+        "ticket-batch": { "type": "object" },
+        "docs-layout": { "type": "object" },
+        "branch-naming": { "type": "object" }
+      }
+    }
+  }
+}

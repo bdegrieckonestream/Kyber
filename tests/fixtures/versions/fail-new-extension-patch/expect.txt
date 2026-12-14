@@ -1,1 +1,1 @@
-this change needs minor (extension `bdegrieck/demo-skill` added)
+this change needs minor (extension `base/demo-local` added)

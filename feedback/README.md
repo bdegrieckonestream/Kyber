@@ -1,13 +1,15 @@
 # Feedback
 
-One file per **Feedback entry**: something that went wrong or right in a **Run**, recorded so the retro can turn it into a change to Kyber. Entries never change Kyber on their own; the retro reads the open ones and proposes one PR that Ben approves ([ADR-0003](../docs/adr/0003-feedback-and-usage-in-kyber-repo.md)).
+One file per **Feedback entry**: something that went wrong or right in a **Run**, recorded so the retro can turn it into a change to Kyber. Entries never change Kyber on their own; the retro reads the open ones and proposes one PR that the user approves ([ADR-0003](../docs/adr/0003-feedback-and-usage-in-kyber-repo.md), amended by [ADR-0006](../docs/adr/0006-generic-base-with-team-and-personal-layers.md)).
+
+This folder documents the format and ships no entries. Entries are written under the run's records folder: `~/.kyber/records/feedback/` unless the user's `records` setting points somewhere else, such as a team layer's records folder in the team's repo. Kyber's maintainers can point `records` (or `KYBER_RECORDS`) at a clone of this repo to keep entries about Kyber itself here.
 
 Two kinds of author write here:
 
-- **Ben** (or, later, a teammate), through `/kyber feedback <note>`, the question at the pre-PR checkpoint, or by hand. `author` is the person's handle.
-- **Agents**, on their own judgment, when a step or setup took unusually long, retried or failed repeatedly, or waited on infrastructure outside Kyber. There are no fixed time limits: some work legitimately takes a long time, so the agent decides what counts as unusual. `author` is `agent`. Agent entries never stop a run; they wait for the retro, where Ben can dismiss them.
+- **People**, through `/kyber feedback <note>`, the question at the pre-PR checkpoint, or by hand. `author` is the person's handle.
+- **Agents**, on their own judgment, when a step or setup took unusually long, retried or failed repeatedly, or waited on infrastructure outside Kyber. There are no fixed time limits: some work legitimately takes a long time, so the agent decides what counts as unusual. `author` is `agent`. Agent entries never stop a run; they wait for the retro, where the user can dismiss them.
 
-`python3 skills/kyber/scripts/kyber_run.py feedback ...` writes an entry and refuses one that CI would reject. `python3 scripts/check_records.py` checks every entry in this folder.
+`python3 skills/kyber/scripts/kyber_run.py feedback ...` writes an entry and refuses one that CI would reject. `python3 scripts/check_records.py --root <records folder>` checks every entry in a records folder.
 
 ## File name
 
@@ -37,12 +39,12 @@ Two kinds of author write here:
 
 | Category | Use for |
 | --- | --- |
-| `requirement-miss` | The result missed something the ticket or Ben asked for |
+| `requirement-miss` | The result missed something the ticket or the user asked for |
 | `defect` | A bug in what the run produced |
 | `slow` | A step that took unusually long for reasons inside Kyber's process: too many rounds, the wrong command, waiting on the wrong thing |
-| `friction` | A process Ben dislikes, even if no time was lost: too many questions, a gate that asks too much |
-| `bottleneck` | A delay caused by infrastructure outside Kyber: a missing ready sim, a slow laptop, a Jira limit |
-| `clarity` | Ben couldn't follow what an agent gave back |
+| `friction` | A process the user dislikes, even if no time was lost: too many questions, a gate that asks too much |
+| `bottleneck` | A delay caused by infrastructure outside Kyber: a missing ready sim, a slow laptop, a tracker's rate limit |
+| `clarity` | The user couldn't follow what an agent gave back |
 | `principle-drift` | The run departed from one of Kyber's principles; cite it in `principle` |
 
 ## Shift left: catch stages
@@ -51,7 +53,7 @@ Two kinds of author write here:
 
 ## Slow and bottleneck entries
 
-These use the shape of Ben's SLOW-THINGS log, so the retro can rank them and roll bottlenecks into a report Ben can take to the company:
+These use a slow-things shape, so the retro can rank them and roll bottlenecks into a report the user can take to whoever owns the infrastructure:
 
 - `cost`: the observed cost, measured (`74 s`, `19 min`, `about 6 turns`), or `unmeasured`. Take it from the run record's step times when the run has one.
 - `cause`: `measured` when the cause was tested, `suspected` when it's a guess. Say which in the `## Cause` section too.
@@ -68,7 +70,7 @@ Before writing an entry, search this folder for the same root cause. When one ex
 
 ## Seed entries
 
-The entries with a `source` of `adlc/SLOW-THINGS.md item N` or `adlc/FEEDBACK.md F-NNN` were converted from Ben's ADLC working copy (35 logged slow-things items plus item 36, which only appears in that log's summary tables, and suggestions F-001 to F-007). Their text is the source's, with links rewritten to the converted files. Their categories, severities, fix targets and the `bottleneck` vs `slow` split were assigned during conversion. F-003 is `dismissed` because F-007 supersedes it.
+Kyber ships none. The 43 entries converted from one person's ADLC logs that used to sit here belong to that person and their team; they're kept in this repo's history at commit `06ed92b` (`feedback/`) and are planned to seed the OneStream team layer's records ([ADR-0006](../docs/adr/0006-generic-base-with-team-and-personal-layers.md)).
 
 ## Example
 
@@ -76,7 +78,7 @@ The entries with a `source` of `adlc/SLOW-THINGS.md item N` or `adlc/FEEDBACK.md
 ---
 title: "Spec left out the CSV export the ticket asked for"
 date: 2026-12-14
-author: bdegrieck
+author: jdoe
 status: open
 category: requirement-miss
 severity: high

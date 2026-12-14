@@ -7,18 +7,29 @@
   "additionalProperties": false,
   "required": ["schemaVersion"],
   "properties": {
-    "schemaVersion": {
-      "const": 1
-    },
+    "schemaVersion": { "const": 1 },
     "checkins": {
       "description": "heavy pauses at every [checkpoint]; moderate at requirements, spec and pr; none never.",
       "enum": ["heavy", "moderate", "none"]
     },
     "handle": {
-      "description": "Your extensions/<handle>/ folder. Your extension of a skill wins over the team's (extensions/kyber/). Unset means no personal extensions.",
+      "description": "Your handle: the author on feedback entries you write. Unset means the local part of git config user.email, lowercased.",
       "type": "string",
-      "pattern": "^[a-z0-9][a-z0-9-]*$",
-      "not": { "const": "kyber" }
+      "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "layers": {
+      "description": "Team layers, in precedence order (first wins). Each entry is a folder holding kyber-layer.json, or a repo whose kyber/ folder holds it. A leading ~ is your home folder. Unset or [] means no team layers.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "records": {
+      "description": "Folder that holds feedback/ and usage/. Unset means ~/.kyber/records. A leading ~ is your home folder.",
+      "type": "string",
+      "minLength": 1
     },
     "disabled": {
       "description": "Skills and playbooks the router skips. They stay installed.",
@@ -69,8 +80,33 @@
       "additionalProperties": false,
       "properties": {
         "prompt": {
-          "description": "Suggest a Jira ticket when work will ship a PR and none exists.",
+          "description": "Suggest a ticket in the configured tracker (the ticket-tracker slot) when work will ship a PR and none exists.",
           "type": "boolean"
+        }
+      }
+    },
+    "slots": {
+      "description": "Your fills for Kyber's slots. A fill here wins over a layer's fill for the same slot.",
+      "$ref": "#/$defs/slots"
+    },
+    "pr": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "draft": {
+          "description": "Open PRs as drafts and leave them draft. Off by default; a layer or you can turn it on.",
+          "type": "boolean"
+        }
+      }
+    },
+    "git": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "baseBranch": {
+          "description": "Branch runs start from and PRs target. Unset means the repo's default branch.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._/-]+$"
         }
       }
     }
@@ -93,6 +129,41 @@
       "type": "array",
       "minItems": 1,
       "items": { "$ref": "#/$defs/model" }
+    },
+    "slots": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ui-proof": { "$ref": "#/$defs/slotFill" },
+        "ticket-tracker": { "$ref": "#/$defs/slotFill" },
+        "ticket-batch": { "$ref": "#/$defs/slotFill" },
+        "docs-layout": { "$ref": "#/$defs/slotFill" },
+        "branch-naming": { "$ref": "#/$defs/slotFill" }
+      }
+    },
+    "slotFill": {
+      "description": "How a slot is filled: a skill to load (a skill name, or a path to its SKILL.md; a relative path resolves against the layer folder, or ~/.kyber for your own fills), when it applies, a ticket key pattern, and a rule in plain words.",
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "skill": {
+          "type": "string",
+          "minLength": 1
+        },
+        "when": {
+          "type": "string",
+          "minLength": 1
+        },
+        "pattern": {
+          "type": "string",
+          "minLength": 1
+        },
+        "rule": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
     }
   }
 }

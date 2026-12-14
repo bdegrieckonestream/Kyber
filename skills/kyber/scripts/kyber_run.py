@@ -18,9 +18,10 @@ one line to usage/YYYY-MM.md. `feedback` writes feedback/YYYY-MM-DD-<slug>.md
 and refuses an entry CI would reject. `update` folds a repeat into an existing
 entry as a dated paragraph.
 
-Records go to the first of: --records DIR, $KYBER_RECORDS, this plugin's root
-when it holds a writable feedback/ folder (a git clone of the Kyber repo), else
-$KYBER_HOME/records. Nothing is committed or pushed.
+Records go to the first of: --records DIR (the router passes the run block's
+`records` line), $KYBER_RECORDS, else $KYBER_HOME/records. They never go into
+the plugin folder unless you point --records or the `records` config key at it.
+Nothing is committed or pushed.
 
 Standard library only.
 """
@@ -38,6 +39,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import kyber_config as kc  # noqa: E402
 import kyber_records as kr  # noqa: E402
 
 PLUGIN_ROOT = Path(__file__).resolve().parents[3]
@@ -69,13 +71,11 @@ def kyber_home() -> Path:
     return Path(os.environ.get("KYBER_HOME") or Path.home() / ".kyber")
 
 
-def records_root(arg: Path | None, plugin: Path) -> Path:
+def records_root(arg: Path | None) -> Path:
     if arg:
         return arg
     if os.environ.get("KYBER_RECORDS"):
         return Path(os.environ["KYBER_RECORDS"])
-    if (plugin / "feedback").is_dir() and os.access(plugin / "feedback", os.W_OK):
-        return plugin
     return kyber_home() / "records"
 
 
@@ -287,7 +287,7 @@ def finish(args: argparse.Namespace) -> str:
         if not s["ended"]:
             s["ended"], s["status"] = moment, "unfinished"
     run["ended"], run["outcome"], run["pr"] = moment, args.outcome, args.pr
-    usage = append_usage(records_root(args.records, args.plugin), run)
+    usage = append_usage(records_root(args.records), run)
     path = save_run(run)
     markdown = render_run(run)
     path.with_suffix(".md").write_text(markdown, encoding="utf-8")
@@ -310,10 +310,17 @@ def item_versions(plugin: Path, run: dict) -> dict[str, int]:
         v = version(entry)
         if v:
             found[f"playbook/{run['playbook']}"] = v
-    for ext in run["extensions"]:
-        v = version(plugin / "extensions" / ext / "SKILL.md")
-        if v:
-            found[f"extension/{ext}"] = v
+    if run["extensions"]:
+        try:
+            resolved = kc.resolve(plugin, kyber_home(), None)["extensions"]
+        except (kc.ConfigError, OSError):
+            resolved = {}
+        for ext in run["extensions"]:
+            layer, base = ext.split("/", 1)
+            hit = resolved.get(base)
+            v = version(Path(hit["path"])) if hit and hit["layer"] == layer else None
+            if v:
+                found[f"extension/{ext}"] = v
     return found
 
 
@@ -353,7 +360,7 @@ def feedback(args: argparse.Namespace) -> Path:
         kr.CAUSE: args.cause_text or "",
         kr.FIX: args.fix or "",
     }
-    folder = records_root(args.records, args.plugin) / "feedback"
+    folder = records_root(args.records) / "feedback"
     base = f"{today.isoformat()}-{kr.slugify(args.title)}"
     name, n = f"{base}.md", 2
     while (folder / name).exists():

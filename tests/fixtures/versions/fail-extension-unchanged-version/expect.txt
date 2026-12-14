@@ -1,1 +1,1 @@
-extension `kyber/demo-skill` changed but kyber-version is still 1 (base 1)
+extension `base/demo-skill` changed but kyber-version is still 1 (base 1)

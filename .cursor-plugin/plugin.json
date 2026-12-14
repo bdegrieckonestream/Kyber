@@ -1,11 +1,11 @@
 {
   "name": "kyber",
   "displayName": "kyber",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "One front door for agent work: route a task to a playbook, run its steps, prove the result.",
   "author": { "name": "Ben DeGrieck" },
   "license": "MIT",
-  "keywords": ["adlc", "workflow", "playbooks", "onestream"],
+  "keywords": ["adlc", "workflow", "playbooks"],
   "skills": "./skills/",
   "rules": "./rules/"
 }

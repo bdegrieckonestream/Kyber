@@ -1,34 +1,71 @@
 # kyber
 
-kyber is a Cursor plugin that gives agent work one front door. Type `/kyber <task>` and a router picks a playbook, copies its steps into the todo list, runs them, and proves the result. pstack's poteto-mode is the backbone; Matt Pocock's skills, onestream-developer skills and personal skills plug into playbook steps.
+kyber is a Cursor plugin that gives agent work one front door. Type `/kyber <task>` and a router picks a playbook, copies its steps into the todo list, runs them, and proves the result. pstack's poteto-mode is the backbone, and Matt Pocock's skills plug into playbook steps. Kyber is a generic base: a team adds its own rules and skills as a **layer** in its own repo, and a person adds theirs in `~/.kyber/` ([ADR-0006](docs/adr/0006-generic-base-with-team-and-personal-layers.md)).
 
 ## Status
 
-Version `0.2.0` added pstack, vendored verbatim from `cursor/plugins@69cc683`: the `poteto-mode` router with its 22 playbooks under `skills/poteto-mode/playbooks/`, and the 39 skills they use. Version `0.3.0` added Matt Pocock's skills, vendored verbatim, and the team extension skills on top of them. Version `0.4.0` added the `/kyber` router (`skills/kyber/`) and `/kyber setup`. Version `0.5.0` adds run records and feedback capture. The day-one playbooks and the retro arrive in later phases; see `CHANGELOG.md`.
+Version `0.2.0` added pstack, vendored verbatim from `cursor/plugins@69cc683`: the `poteto-mode` router with its 22 playbooks under `skills/poteto-mode/playbooks/`, and the 39 skills they use. Version `0.3.0` added Matt Pocock's skills, vendored verbatim, and the team extension skills on top of them. Version `0.4.0` added the `/kyber` router (`skills/kyber/`) and `/kyber setup`. Version `0.5.0` added run records and feedback capture. Version `0.6.0` makes the base generic: layers, slots, `pr.draft` and `git.baseBranch`, and records in `~/.kyber/records/`; the team and personal content moved out. The day-one playbooks and the retro arrive in later phases; see `CHANGELOG.md`.
 
 ## The router
 
 `/kyber <task>` runs `skills/kyber/SKILL.md`. It resolves the config with `skills/kyber/scripts/kyber_config.py`, loads `poteto-mode` with Kyber's rules on top, picks a playbook, copies its steps into the todo list tagged with checkpoints, and stops only where the check-in level says. The resolved check-in level, disabled items, model roles and extensions travel into every subagent kickoff as one block, which stands in for pstack's `~/.cursor/rules/pstack-models.mdc`. Subagents start by reading `skills/kyber/worker.md`.
 
-`/kyber setup` detects the model slugs the session can use, validates the merged config, asks for the check-in level, budget and handle in one form, and writes only the keys that differ from the defaults to `~/.kyber/config.json`.
+`/kyber setup` detects the model slugs the session can use, validates the merged config, asks for the check-in level, budget, handle, team layers and records folder in one form, and writes only the keys that differ from the defaults to `~/.kyber/config.json`.
 
 `rules/kyber-start.mdc` is an always-applied rule that tells agents to start tasks with `/kyber`.
 
 Vendored text still names playbooks by their upstream path, `playbooks/<name>.md`. The router maps that to `playbooks/<name>/PLAYBOOK.md`, so the vendored files stay as upstream wrote them. The one exception is `babysit`, whose file-relative `../references/` link became `../../references/` when the playbook moved into its folder.
 
+## Layers and slots
+
+Kyber ships nothing team- or person-specific. Those live in layers:
+
+| Layer | Where | Holds |
+| --- | --- | --- |
+| Personal | `~/.kyber/extensions/<skill>/SKILL.md`, plus `slots` in `~/.kyber/config.json` | Your extensions (for example your branch-name rule on the `kyber` router) and slot fills |
+| Team | A folder holding `kyber-layer.json`, usually a `kyber/` folder in the team's own skill repo, listed in `layers` in `~/.kyber/config.json` | The team's extensions, slot fills, and defaults for `pr`, `git`, `ticket` and `disabled` |
+| Base | This plugin's `skills/` and `extensions/base/` | Generic skills, playbooks and extensions |
+
+The router loads the first extension it finds for a skill: personal, then each team layer in the order `layers` lists them, then base. Your config wins over every layer's defaults. A layer is never found by scanning, so a team repo checked out on your machine does nothing until you list it:
+
+```json
+{
+  "schemaVersion": 1,
+  "layers": ["~/repos/team-skills"]
+}
+```
+
+An entry may name the layer folder itself or a repo whose `kyber/` folder holds `kyber-layer.json`. `config/layer.schema.json` describes the manifest:
+
+```json
+{
+  "layerVersion": 1,
+  "name": "acme",
+  "kyber": ">=0.6.0 <1.0.0",
+  "extensions": "extensions",
+  "records": "records",
+  "config": { "pr": { "draft": true } },
+  "slots": {
+    "ticket-tracker": { "skill": "../skills/acme-tickets/SKILL.md", "pattern": "\\bACME-\\d+\\b" }
+  }
+}
+```
+
+A **slot** is a capability a playbook step needs that differs by team: `ui-proof`, `ticket-tracker`, `ticket-batch`, `docs-layout` and `branch-naming`. Steps name the slot; the run block says how it's filled (your `slots`, else the first layer's, else the base fallback in `skills/kyber/SKILL.md`). A fill can give a `skill` (a name, or a path to its `SKILL.md`, relative to the layer folder), a `when`, a ticket key `pattern`, and a `rule`.
+
 ## Run records and feedback
 
 Every `/kyber` run keeps a run record with `skills/kyber/scripts/kyber_run.py`: when each step started and ended, how often it retried, how each checkpoint went (`approved`, `changed`, `rejected`, or `passed` when it didn't stop), and which skills and extensions it loaded. The record lives in `~/.kyber/runs/`; at the end of the run its Markdown copy goes on the PR and one line goes into `usage/YYYY-MM.md`.
 
-Feedback entries go in `feedback/`, one file each. Ben writes them with `/kyber feedback <note>` or answers the question at the pre-PR checkpoint. Agents write their own when a step or setup ran unusually long, retried, or waited on infrastructure, judged case by case with no fixed time limit. `feedback/README.md` and `usage/README.md` define the formats. The records are data, not plugin behavior, so a PR that only adds records needs no version bump. Nothing changes Kyber automatically; the retro (a later phase) turns open entries into one PR for Ben.
+Feedback entries go in `feedback/`, one file each. You write them with `/kyber feedback <note>` or answer the question at the pre-PR checkpoint. Agents write their own when a step or setup ran unusually long, retried, or waited on infrastructure, judged case by case with no fixed time limit. `feedback/README.md` and `usage/README.md` define the formats. The records are data, not plugin behavior, so a PR that only adds records needs no version bump. Nothing changes Kyber automatically; the retro (a later phase) turns open entries into one PR for you to approve.
 
-Records are written to the plugin folder when it's a writable clone of this repo, otherwise to `~/.kyber/records/` (override with `KYBER_RECORDS`). Nothing is committed or pushed for you.
+Records go to `~/.kyber/records/` (with `feedback/` and `usage/` inside) unless the `records` key names another folder, for example a team layer's records folder in the team's repo so cloud runs can reach it. `KYBER_RECORDS` overrides both. They never go into the plugin folder on their own, and nothing is committed or pushed for you. This repo's `feedback/` and `usage/` hold only the format READMEs.
 
 ## Skills and extensions
 
-`skills/<name>/SKILL.md` holds vendored skills. Their text is upstream's, unedited; the frontmatter `metadata` records `origin`, `upstream-repo`, `upstream-path` and the full `upstream-commit`. Skills written in this repo use `origin: kyber` (for the team, such as the router) or `origin: personal` (one person's) and carry no `upstream-*` keys.
+`skills/<name>/SKILL.md` holds vendored skills. Their text is upstream's, unedited; the frontmatter `metadata` records `origin`, `upstream-repo`, `upstream-path` and the full `upstream-commit`. Skills written in this repo use `origin: kyber` and carry no `upstream-*` keys. Team and personal skills don't ship here; they live in layers.
 
-`extensions/<owner>/<base-skill>/SKILL.md` holds extension skills, the only way to customize a vendored skill. Each one names its base skill, uses it unchanged, and adds rules that take precedence. Owner is `kyber` for team extensions (`origin: kyber`) and a person's handle for personal ones (`origin: personal`); `metadata.extends` names the base skill. Extensions sit outside `skills/`, so Cursor doesn't load them on their own; the router swaps one in when its base skill fires, picking the person's extension (from the `handle` config key) over the team's over the base. Team extensions today: `pr`, `domain-modeling`, `grill-with-docs`, `to-spec`, `to-tickets`. Personal: `bdegrieck/kyber` (branch names).
+`extensions/base/<base-skill>/SKILL.md` holds Kyber's own extension skills, the only way to customize a vendored skill. Each one names its base skill (`metadata.extends`), uses it unchanged, adds rules that take precedence, and uses `origin: kyber`. Extensions sit outside `skills/`, so Cursor doesn't load them on their own; the router swaps one in when its base skill fires, picking a personal extension over a team layer's over the base's (see **Layers and slots**). None ship yet; the team extensions that used to live in `extensions/kyber/` moved out ([ADR-0006](docs/adr/0006-generic-base-with-team-and-personal-layers.md)).
 
 ## Install locally
 
@@ -58,7 +95,12 @@ Before installing, uninstall the pstack marketplace plugin. Cursor loads both co
 | --- | --- | --- |
 | `checkins` | `moderate` | Where the router pauses: `heavy` at every checkpoint, `moderate` at requirements, spec and PR, `none` never |
 | `disabled.skills`, `disabled.playbooks` | empty | Names the router skips. They stay installed |
-| `handle` | unset | Your `extensions/<handle>/` folder, whose extensions win over the team's |
+| `handle` | unset | Your handle, the author on your feedback entries |
+| `layers` | unset | Team layers, first wins: each a folder holding `kyber-layer.json` or a repo with it in `kyber/` |
+| `records` | unset (`~/.kyber/records`) | Folder for `feedback/` and `usage/` |
+| `slots` | unset | Your slot fills; they win over every layer's |
+| `pr.draft` | off | Open PRs as drafts and leave them draft |
+| `git.baseBranch` | unset (the repo's default branch) | Branch runs start from and PRs target |
 | `models.budget` | `large` | Reasoning budget: `large` (xhigh), `medium` (high), `small` (medium). Lowers each default role's effort by 0, 1 or 2 steps; roles you set yourself are used as written |
 | `models.roles` | pstack's role defaults | Model per role. `inherit-parent` or `auto` runs the role on the parent chat model |
 | `models.blocked` | empty | Glob patterns removed from every role. A role left empty runs on the parent model |
@@ -71,7 +113,7 @@ A `schemaVersion` change is a plugin major version bump.
 
 | Script | Fails when |
 | --- | --- |
-| `scripts/check_items.py` | A `SKILL.md`, `PLAYBOOK.md` or extension `SKILL.md` lacks frontmatter `name` (equal to its folder), `description`, or `metadata` with a quoted `kyber-version`, a known `origin` (kyber's metadata keys must be strings; other upstream keys are left as written), and, unless `origin` is `kyber` or `personal`, `upstream-repo`, `upstream-path` and a full `upstream-commit` SHA. An extension also needs `metadata.extends` equal to its folder, naming a skill in `skills/`, and `origin: kyber` under `extensions/kyber/`, else `personal`. Also fails on flat `playbooks/<name>.md` files |
+| `scripts/check_items.py` | A `SKILL.md`, `PLAYBOOK.md` or extension `SKILL.md` lacks frontmatter `name` (equal to its folder), `description`, or `metadata` with a quoted `kyber-version`, a known `origin` (`pstack`, `matt` or `kyber`; kyber's metadata keys must be strings; other upstream keys are left as written), and, unless `origin` is `kyber`, `upstream-repo`, `upstream-path` and a full `upstream-commit` SHA. An extension must live in `extensions/base/`, with `metadata.extends` equal to its folder, naming a skill in `skills/`, and `origin: kyber`. Also fails on flat `playbooks/<name>.md` files |
 | `scripts/check_versions.py` (pull requests) | A changed item keeps its `kyber-version`; `plugin.json` is not bumped by the required level; `CHANGELOG.md` has no section for the new version or no line per changed item; a playbook's body changed but its `description` did not, and its CHANGELOG line doesn't say `description still accurate` (upstream re-syncs, which change `upstream-commit`, are exempt) |
 | `scripts/check_records.py` | A `feedback/` entry breaks the format in `feedback/README.md` (name, frontmatter, the fields its category needs, sections), a `usage/` file breaks the table in `usage/README.md`, or (with `--base`, on pull requests) a usage file lost or changed lines it had at the base |
 | `scripts/check_playbooks.py` | A playbook or its `local-addendum.md` hands skill selection to a person ("ask the user which skill", "let the user choose", "offer the options"), or uses a checkpoint tag other than `[checkpoint: requirements|design|spec|build|verify|pr]` |
@@ -84,7 +126,7 @@ Every pull request bumps `plugin.json` and adds a `CHANGELOG.md` section, unless
 - playbook `feature` v1 → v2: Verify step calls the repo verification skill.
 - skill `grilling` v1: added.
 - skill `ask-matt` removed: folded into grilling.
-- extension `kyber/pr` v2 → v3: validator runs before the draft opens.
+- extension `base/tdd` v1 → v2: the RED review gate names the acceptance criteria.
 ```
 
 Run the same checks locally:
@@ -93,6 +135,7 @@ Run the same checks locally:
 pip install -r requirements-dev.txt
 check-jsonschema --check-metaschema config/schema.json
 check-jsonschema --schemafile config/schema.json config/defaults.json
+check-jsonschema --check-metaschema config/layer.schema.json
 python -m pytest tests/
 python scripts/check_items.py
 python scripts/check_playbooks.py

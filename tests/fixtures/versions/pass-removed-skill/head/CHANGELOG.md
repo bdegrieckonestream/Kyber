@@ -2,7 +2,7 @@
 
 ## 0.4.0
 
-- skill `demo-personal` removed: replaced by demo-skill.
+- skill `demo-local` removed: replaced by demo-skill.
 
 ## 0.3.0
 

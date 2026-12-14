@@ -9,17 +9,16 @@ Rules (design section 8):
   other keys an upstream skill ships, such as a nested `credits` map, are
   left as written;
 - `metadata.kyber-version` is a quoted positive integer, e.g. "1";
-- `metadata.origin` is pstack, matt, onestream-developer, kyber or personal;
-  kyber and personal items are authored here (kyber for the team, personal
-  for one person);
-- unless origin is kyber or personal: `upstream-repo` (https URL),
-  `upstream-path` and `upstream-commit` (full 40-character SHA) are present;
-- kyber and personal items carry no upstream-* keys;
+- `metadata.origin` is pstack, matt or kyber; kyber items are authored here.
+  Team and personal items live in layers outside the base plugin (ADR-0006);
+- unless origin is kyber: `upstream-repo` (https URL), `upstream-path` and
+  `upstream-commit` (full 40-character SHA) are present;
+- kyber items carry no upstream-* keys;
 - `upstream-name`, when present, differs from `name` (it records a rename);
 - playbooks use the folder layout playbooks/<name>/PLAYBOOK.md;
-- an extension skill at extensions/<owner>/<base>/SKILL.md has
-  `metadata.extends` equal to <base>, naming a skill in skills/, and its
-  origin is kyber when owner is kyber, else personal.
+- an extension skill lives at extensions/base/<base>/SKILL.md, has
+  `metadata.extends` equal to <base>, naming a skill in skills/, and origin
+  kyber.
 """
 
 from __future__ import annotations
@@ -29,10 +28,10 @@ import re
 import sys
 from pathlib import Path
 
-from kyber_items import EXTENSION, PLAYBOOK, SKILL, TEAM_OWNER, FrontmatterError, ItemRef, discover, parse_frontmatter
+from kyber_items import BASE_OWNER, EXTENSION, PLAYBOOK, SKILL, FrontmatterError, ItemRef, discover, parse_frontmatter
 
-ORIGINS = ("pstack", "matt", "onestream-developer", "kyber", "personal")
-LOCAL_ORIGINS = ("kyber", "personal")
+ORIGINS = ("pstack", "matt", "kyber")
+LOCAL_ORIGINS = ("kyber",)
 UPSTREAM_REQUIRED = ("upstream-repo", "upstream-path", "upstream-commit")
 UPSTREAM_KEYS = UPSTREAM_REQUIRED + ("upstream-name",)
 KYBER_KEYS = ("kyber-version", "origin", "extends") + UPSTREAM_KEYS
@@ -107,12 +106,13 @@ def check_item(root: Path, item: ItemRef) -> list[str]:
 
 def check_extension(root: Path, item: ItemRef, metadata: dict) -> list[str]:
     errors: list[str] = []
-    want_origin = "kyber" if item.owner == TEAM_OWNER else "personal"
-    if metadata.get("origin") != want_origin:
+    if item.owner != BASE_OWNER:
         errors.append(
-            f"metadata.origin is {metadata.get('origin')!r}; an extension under extensions/{item.owner}/ "
-            f"must use origin {want_origin}"
+            f"extensions/{item.owner}/ is not allowed: the base plugin ships only extensions/{BASE_OWNER}/; "
+            "team extensions go in a layer, personal ones in ~/.kyber/extensions/"
         )
+    if metadata.get("origin") != "kyber":
+        errors.append(f"metadata.origin is {metadata.get('origin')!r}; an extension in the base plugin must use origin kyber")
     extends = metadata.get("extends")
     if extends is None:
         errors.append(f"metadata.extends is missing; set it to the base skill {item.name!r}")

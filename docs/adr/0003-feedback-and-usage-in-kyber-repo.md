@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed
+Proposed; amended by [ADR-0006](0006-generic-base-with-team-and-personal-layers.md): records default to `~/.kyber/records/`, and a user points `records` at a repo (a team layer's or Kyber's own) when cloud runs need to reach them.
 
 ## Date
 

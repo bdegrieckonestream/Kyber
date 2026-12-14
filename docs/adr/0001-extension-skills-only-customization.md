@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed
+Proposed; amended by [ADR-0006](0006-generic-base-with-team-and-personal-layers.md): extensions live in `~/.kyber/extensions/` (personal), in team layers, and in the plugin's `extensions/base/`, not in owner folders inside the plugin.
 
 ## Date
 

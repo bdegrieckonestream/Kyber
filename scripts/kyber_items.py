@@ -2,7 +2,8 @@
 
 An item is a skill (skills/<name>/SKILL.md), a playbook
 (skills/<router>/playbooks/<name>/PLAYBOOK.md) or an extension skill
-(extensions/<owner>/<base-skill>/SKILL.md). The `kyber` skill and any skill
+(extensions/base/<base-skill>/SKILL.md; any other owner folder is reported by
+check_items). The `kyber` skill and any skill
 folder that holds a playbooks/ directory are routers.
 """
 
@@ -17,7 +18,7 @@ SKILL = "skill"
 PLAYBOOK = "playbook"
 EXTENSION = "extension"
 ROUTER = "kyber"
-TEAM_OWNER = "kyber"
+BASE_OWNER = "base"
 
 
 class FrontmatterError(ValueError):

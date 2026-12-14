@@ -34,11 +34,36 @@ def plugin(tmp_path: Path) -> Path:
         write(root / "skills" / name / "SKILL.md", f"---\nname: {name}\n---\n")
     for name in ("feature", "autopilot-stack", "autopilot-full"):
         write(root / "skills" / "poteto-mode" / "playbooks" / name / "PLAYBOOK.md", f"---\nname: {name}\n---\n")
-    write(root / "extensions" / "kyber" / "pr" / "SKILL.md", "team pr\n")
-    write(root / "extensions" / "kyber" / "tdd" / "SKILL.md", "team tdd\n")
-    write(root / "extensions" / "bdegrieck" / "pr" / "SKILL.md", "ben pr\n")
-    write(root / "extensions" / "kyber" / "typescript-best-practices" / "SKILL.md", "disabled base\n")
+    write(root / ".cursor-plugin" / "plugin.json", '{"version": "0.6.0"}')
+    write(root / "extensions" / "base" / "tdd" / "SKILL.md", "base tdd\n")
+    write(root / "extensions" / "base" / "typescript-best-practices" / "SKILL.md", "disabled base\n")
     return root
+
+
+def layer(folder: Path, name: str, **manifest) -> Path:
+    write(folder / "kyber-layer.json", json.dumps({"layerVersion": 1, "name": name, **manifest}))
+    return folder
+
+
+@pytest.fixture
+def team(tmp_path: Path) -> Path:
+    """A team repo hosting its layer in kyber/, the way onestream-developer will."""
+    repo = tmp_path / "team-repo"
+    layer(
+        repo / "kyber",
+        "team",
+        kyber=">=0.6.0 <1.0.0",
+        records="records",
+        config={"pr": {"draft": True}, "git": {"baseBranch": "dev"}},
+        slots={
+            "ticket-tracker": {"skill": "../.claude/skills/jira/SKILL.md", "pattern": "AIENG-\\d+"},
+            "docs-layout": {"rule": "docs/worklog/<date>-<topic>/"},
+        },
+    )
+    write(repo / "kyber" / "extensions" / "pr" / "SKILL.md", "team pr\n")
+    write(repo / "kyber" / "extensions" / "tdd" / "SKILL.md", "team tdd\n")
+    write(repo / ".claude" / "skills" / "jira" / "SKILL.md", "jira\n")
+    return repo
 
 
 @pytest.fixture
@@ -101,16 +126,125 @@ def test_blocked_slugs_leave_roles(plugin: Path, home: Path):
     assert roles["swarm workers"] == "inherit-parent"
 
 
-def test_extensions_personal_then_team_then_base(plugin: Path, home: Path):
+def test_extensions_base_alone_without_layers(plugin: Path, home: Path):
     exts = kc.resolve(plugin, home, None)["extensions"]
-    assert exts["pr"]["layer"] == "team" and exts["tdd"]["layer"] == "team"
-    assert "typescript-best-practices" not in exts
-    assert "poteto-mode" not in exts
+    assert exts == {"tdd": {"layer": "base", "path": str(plugin / "extensions/base/tdd/SKILL.md")}}
 
-    user_config(home, {"schemaVersion": 1, "handle": "bdegrieck"})
+
+def test_extensions_personal_then_layer_then_base(plugin: Path, home: Path, team: Path):
+    user_config(home, {"schemaVersion": 1, "layers": [str(team)]})
     exts = kc.resolve(plugin, home, None)["extensions"]
-    assert exts["pr"] == {"layer": "personal", "path": str(plugin / "extensions/bdegrieck/pr/SKILL.md")}
+    assert exts["pr"] == {"layer": "team", "path": str(team / "kyber/extensions/pr/SKILL.md")}
     assert exts["tdd"]["layer"] == "team"
+    assert "typescript-best-practices" not in exts
+
+    write(home / "extensions" / "pr" / "SKILL.md", "my pr\n")
+    exts = kc.resolve(plugin, home, None)["extensions"]
+    assert exts["pr"] == {"layer": "personal", "path": str(home / "extensions/pr/SKILL.md")}
+    assert exts["tdd"]["layer"] == "team"
+
+
+def test_layer_entry_may_name_the_layer_folder_or_its_repo(plugin: Path, home: Path, team: Path):
+    for entry in (str(team), str(team / "kyber")):
+        user_config(home, {"schemaVersion": 1, "layers": [entry]})
+        run = kc.resolve(plugin, home, None)
+        assert [layer["name"] for layer in run["layers"]] == ["team"]
+        assert run["layers"][0]["path"] == str(team / "kyber")
+        assert run["layers"][0]["records"] == str(team / "kyber" / "records")
+        assert run["warnings"] == []
+
+
+def test_layers_apply_config_under_the_user(plugin: Path, home: Path, team: Path):
+    user_config(home, {"schemaVersion": 1, "layers": [str(team)]})
+    run = kc.resolve(plugin, home, None)
+    assert run["pr"] == {"draft": True} and run["git"] == {"baseBranch": "dev"}
+
+    user_config(home, {"schemaVersion": 1, "layers": [str(team)], "pr": {"draft": False}})
+    assert kc.resolve(plugin, home, None)["pr"] == {"draft": False}
+
+
+def test_first_listed_layer_wins(plugin: Path, home: Path, team: Path, tmp_path: Path):
+    other = layer(tmp_path / "other", "other", config={"pr": {"draft": False}}, slots={"docs-layout": {"rule": "docs/specs/"}})
+    write(other / "extensions" / "pr" / "SKILL.md", "other pr\n")
+    user_config(home, {"schemaVersion": 1, "layers": [str(team), str(other)]})
+    run = kc.resolve(plugin, home, None)
+    assert run["pr"]["draft"] is True
+    assert run["extensions"]["pr"]["layer"] == "team"
+    assert run["slots"]["docs-layout"]["source"] == "team"
+
+    user_config(home, {"schemaVersion": 1, "layers": [str(other), str(team)]})
+    run = kc.resolve(plugin, home, None)
+    assert run["pr"]["draft"] is False and run["extensions"]["pr"]["layer"] == "other"
+
+
+def test_defaults_without_layers(plugin: Path, home: Path):
+    run = kc.resolve(plugin, home, None)
+    assert run["layers"] == [] and run["slots"] == {}
+    assert run["pr"] == {"draft": False} and run["git"] == {"baseBranch": None}
+    assert run["records"] == str(home / "records")
+
+
+def test_broken_layers_are_skipped_with_a_warning(plugin: Path, home: Path, team: Path, tmp_path: Path):
+    bad = layer(tmp_path / "bad", "base")
+    clash = layer(tmp_path / "clash", "team")
+    old = layer(tmp_path / "old", "old", kyber=">=1.0.0")
+    user_config(home, {"schemaVersion": 1, "layers": [str(tmp_path / "nowhere"), str(bad), str(team), str(clash), str(old)]})
+    run = kc.resolve(plugin, home, None)
+    assert [layer["name"] for layer in run["layers"]] == ["team", "old"]
+    warnings = "\n".join(run["warnings"])
+    assert "has no kyber-layer.json" in warnings
+    assert "layer 'base'" in warnings and "is invalid" in warnings
+    assert "repeats a layer name" in warnings
+    assert "layer 'old' wants kyber >=1.0.0; this is 0.6.0" in warnings
+
+
+def test_layer_config_must_match_the_schema(plugin: Path, home: Path, tmp_path: Path):
+    bad = layer(tmp_path / "bad", "bad", config={"pr": {"draft": "yes"}})
+    user_config(home, {"schemaVersion": 1, "layers": [str(bad)]})
+    run = kc.resolve(plugin, home, None)
+    assert run["layers"] == [] and any("bad.config.pr.draft must be a boolean" in w for w in run["warnings"])
+
+
+def test_slots_user_fill_wins_and_paths_resolve(plugin: Path, home: Path, team: Path):
+    user_config(home, {"schemaVersion": 1, "layers": [str(team)]})
+    slots = kc.resolve(plugin, home, None)["slots"]
+    assert slots["ticket-tracker"] == {
+        "source": "team",
+        "skill": str(team / ".claude/skills/jira/SKILL.md"),
+        "pattern": "AIENG-\\d+",
+    }
+    assert "ui-proof" not in slots
+
+    write(home / "skills" / "ui" / "SKILL.md", "ui\n")
+    user_config(home, {
+        "schemaVersion": 1,
+        "layers": [str(team)],
+        "slots": {"ui-proof": {"skill": "skills/ui", "when": "the diff changes screens"}, "docs-layout": {"rule": "docs/specs/"}},
+    })
+    run = kc.resolve(plugin, home, None)
+    assert run["slots"]["ui-proof"] == {"source": "personal", "skill": str(home / "skills/ui/SKILL.md"), "when": "the diff changes screens"}
+    assert run["slots"]["docs-layout"] == {"source": "personal", "rule": "docs/specs/"}
+    assert run["warnings"] == []
+
+
+def test_slot_skill_names_pass_through_and_missing_paths_warn(plugin: Path, home: Path):
+    user_config(home, {"schemaVersion": 1, "slots": {"ticket-batch": {"skill": "jira-batch-publish"}, "ui-proof": {"skill": "~/nope/SKILL.md"}}})
+    run = kc.resolve(plugin, home, None)
+    assert run["slots"]["ticket-batch"]["skill"] == "jira-batch-publish"
+    assert any("slot 'ui-proof' from personal" in w and "does not exist" in w for w in run["warnings"])
+
+
+def test_records_setting(plugin: Path, home: Path, tmp_path: Path):
+    user_config(home, {"schemaVersion": 1, "records": str(tmp_path / "rec")})
+    assert kc.resolve(plugin, home, None)["records"] == str(tmp_path / "rec")
+
+
+@pytest.mark.parametrize(
+    "version, spec, ok",
+    [((0, 6, 0), ">=0.6.0 <1.0.0", True), ((1, 0, 0), ">=0.6.0 <1.0.0", False), ((0, 5, 9), ">=0.6.0", False), ((0, 6, 0), "=0.6.0", True)],
+)
+def test_in_range(version, spec, ok):
+    assert kc.in_range(version, spec) is ok
 
 
 @pytest.mark.parametrize(
@@ -118,7 +252,11 @@ def test_extensions_personal_then_team_then_base(plugin: Path, home: Path):
     [
         ({"schemaVersion": 1, "checkins": "sometimes"}, "config.checkins must be one of"),
         ({"schemaVersion": 1, "colour": "blue"}, "config.colour is not a known key"),
-        ({"schemaVersion": 1, "handle": "kyber"}, "config.handle 'kyber' is not allowed"),
+        ({"schemaVersion": 1, "handle": "Ben"}, "config.handle 'Ben' does not match"),
+        ({"schemaVersion": 1, "slots": {"reviewer": {"rule": "x"}}}, "config.slots.reviewer is not a known key"),
+        ({"schemaVersion": 1, "slots": {"ui-proof": {}}}, "config.slots.ui-proof needs at least 1 keys"),
+        ({"schemaVersion": 1, "pr": {"draft": "yes"}}, "config.pr.draft must be a boolean"),
+        ({"schemaVersion": 1, "layers": [""]}, r"config.layers\[0\] must not be empty"),
         ({"schemaVersion": 2}, "config.schemaVersion must be 1"),
         ({"schemaVersion": 1, "models": {"roles": {"arena runners": []}}}, "needs at least 1 entries"),
     ],
@@ -139,8 +277,14 @@ def test_unknown_disabled_name_warns(plugin: Path, home: Path):
     [
         DEFAULTS,
         {"schemaVersion": 1, "checkins": "sometimes"},
-        {"schemaVersion": 1, "handle": "kyber"},
         {"schemaVersion": 1, "handle": "Ben"},
+        {"schemaVersion": 1, "layers": ["~/repos/team"], "records": "~/records"},
+        {"schemaVersion": 1, "layers": [""]},
+        {"schemaVersion": 1, "slots": {"ui-proof": {"skill": "x", "when": "y"}}},
+        {"schemaVersion": 1, "slots": {"ui-proof": {}}},
+        {"schemaVersion": 1, "slots": {"nope": {"rule": "x"}}},
+        {"schemaVersion": 1, "pr": {"draft": True}, "git": {"baseBranch": "dev"}},
+        {"schemaVersion": 1, "git": {"baseBranch": "a b"}},
         {"schemaVersion": 1, "models": {"blocked": ["gemini-*"], "budget": "tiny"}},
         {"schemaVersion": 1, "disabled": {"skills": ["a", "a"]}},
         {"schemaVersion": 1, "ticket": {"prompt": "yes"}},
@@ -154,7 +298,7 @@ def test_validator_agrees_with_jsonschema(config: dict):
 
 
 def setup_args(**kwargs) -> argparse.Namespace:
-    base = {"checkins": None, "budget": None, "handle": None, "role": None, "dry_run": False}
+    base = {"checkins": None, "budget": None, "handle": None, "layers": None, "records": None, "role": None, "dry_run": False}
     return argparse.Namespace(**{**base, **kwargs})
 
 
@@ -204,10 +348,32 @@ def test_cli_resolve_text_names_every_role(capsys, monkeypatch, home: Path):
     out = capsys.readouterr().out
     for role in DEFAULTS["models"]["roles"]:
         assert f"\n{role}: " in out
-    assert "pr: " in out and "(team)" in out
+    assert "ui-proof: base fallback" in out and "layers: none" in out and "pr.draft: no" in out
+
+
+def test_setup_writes_layers_and_records(plugin: Path, home: Path, team: Path):
+    kc.setup(plugin, home, setup_args(layers=f"{team}, ~/other", records="~/kyber-records"), None)
+    written = json.loads((home / "config.json").read_text(encoding="utf-8"))
+    assert written == {"schemaVersion": 1, "layers": [str(team), "~/other"], "records": "~/kyber-records"}
+    kc.setup(plugin, home, setup_args(layers="none", records="none"), None)
+    assert json.loads((home / "config.json").read_text(encoding="utf-8")) == {"schemaVersion": 1}
+
+
+def test_layer_schema_matches_our_validator():
+    layer_schema = json.loads((REPO_ROOT / "config" / "layer.schema.json").read_text(encoding="utf-8"))
+    for manifest in (
+        {"layerVersion": 1, "name": "team", "kyber": ">=0.6.0 <1.0.0", "config": {"pr": {}}, "slots": {"docs-layout": {}}},
+        {"layerVersion": 1, "name": "personal"},
+        {"layerVersion": 1, "name": "team", "kyber": "0.6"},
+        {"layerVersion": 1, "name": "team", "config": {"handle": "x"}},
+        {"name": "team"},
+    ):
+        ours = kc.validate(manifest, layer_schema, layer_schema) == []
+        assert ours == jsonschema.Draft202012Validator(layer_schema).is_valid(manifest), manifest
 
 
 def test_repo_config_resolves_without_warnings():
     run = kc.resolve(REPO_ROOT, Path("/nonexistent-kyber-home"), None)
     assert run["warnings"] == []
-    assert set(run["extensions"]) == {p.parent.name for p in (REPO_ROOT / "extensions" / "kyber").glob("*/SKILL.md")}
+    assert set(run["extensions"]) == {p.parent.name for p in (REPO_ROOT / "extensions" / "base").glob("*/SKILL.md")}
+    assert run["layers"] == [] and run["pr"] == {"draft": False}

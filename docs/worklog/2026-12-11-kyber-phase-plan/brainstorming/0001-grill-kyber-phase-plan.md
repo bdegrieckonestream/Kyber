@@ -480,12 +480,12 @@ _Answer_: Yes.
 
 ## Settled decisions
 
-1. **Primary user is Ben.** Kyber is designed for Ben first; teammates may install it later, but nothing is designed for them now. (R2 Q1)
+1. **Primary user is Ben.** _(Superseded 2026-12-14 by [ADR-0006](../../../adr/0006-generic-base-with-team-and-personal-layers.md): Kyber is a generic base; team and personal content live in layers.)_ Kyber is designed for Ben first; teammates may install it later, but nothing is designed for them now. (R2 Q1)
 2. **Core value is process with proof.** Kyber's value is a consistent process: the right playbook, its steps in the todo list, and evidence at the end that it worked. Adding more skills is not the goal. (R2 Q2)
 3. **Day-one task types.** Bug fix, small feature or Jira ticket, code review, and writing the PR. Spec implementation, OneStream UI testing, and docs come later. _(Note 2026-12-14, per R5 Q7: OneStream UI verification now comes in early, as a proof step for changes that touch OneStream UI. Full UI-testing work as its own task type still comes later.)_ (R2 Q3)
 4. **Autonomy starts at `moderate`.** _(Amended 2026-12-14 per R4 Q9; originally "stops at requirements and before the PR".)_ `moderate` stops for Ben at requirements, spec, and before the PR, and runs everything else. The default switches from `heavy` to `moderate` when the router lands. Autonomy is the last piece to solve and will be tuned over several iterations from Ben's feedback; `moderate` is a starting point, not a final answer. (R2 Q4, R4 Q9)
 5. **Same behavior local and cloud.** Kyber runs in local Cursor and in Cursor cloud agents and behaves the same in both. (R2 Q5)
-6. **Kyber is the single home.** Every workflow skill Ben uses lives in Kyber; pstack and the skill copies in ben-datasense-workflows go away. (R2 Q6)
+6. **Kyber is the single home.** _(Superseded 2026-12-14 by [ADR-0006](../../../adr/0006-generic-base-with-team-and-personal-layers.md): team skills stay in the team's repo as a layer, personal skills and extensions stay with the person.)_ Every workflow skill Ben uses lives in Kyber; pstack and the skill copies in ben-datasense-workflows go away. (R2 Q6)
 7. **One-month success test.** Ben starts most tasks with `/kyber` and no longer re-explains his rules (draft PRs, Jira AIENG, branch names) to agents. (R2 Q7)
 8. **Hard limits.** Kyber never merges PRs, never pushes to main, and never writes outside the repo (Jira, Teams, Confluence) without a checkpoint. (R2 Q8)
 9. **Feedback follows shift left.** The point of feedback is to catch issues as early as possible, not in QA or production. Its scope is broad: missed ticket requirements, defects and where they were caught, slow processes, processes Ben dislikes, company infrastructure bottlenecks, clarity problems in what agents give back, and drift from pstack's core principles. It starts with explicit feedback; implicit signals (edited output, rejected checkpoints) come later. (R3 Q1)

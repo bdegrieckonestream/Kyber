@@ -29,11 +29,11 @@ Evidence at the end of a **Run** that the result works.
 _Avoid_: Verification output, sign-off
 
 **Checkpoint**:
-A point in a **Playbook** where the **Run** may stop for Ben before continuing.
+A point in a **Playbook** where the **Run** may stop for the user before continuing.
 _Avoid_: Gate, approval step, pause
 
 **Check-in level**:
-How many **Checkpoints** actually stop a **Run** for Ben.
+How many **Checkpoints** actually stop a **Run** for the user.
 _Avoid_: Autonomy setting, interaction mode
 
 ### Feedback
@@ -43,7 +43,7 @@ The principle that an issue should be caught at the earliest possible point in a
 _Avoid_: Fail fast, early testing
 
 **Feedback entry**:
-One recorded observation about a **Run**, written by Ben or by an agent, of what went wrong or right.
+One recorded observation about a **Run**, written by the user or by an agent, of what went wrong or right.
 _Avoid_: Note, issue, complaint, lesson
 
 **Feedback category**:
@@ -63,7 +63,7 @@ A delay caused by infrastructure outside Kyber, such as a missing ready sim on a
 _Avoid_: Blocker, slowness
 
 **Retro**:
-The **Playbook** that turns open **Feedback entries** into proposed changes to Kyber for Ben to approve.
+The **Playbook** that turns open **Feedback entries** into proposed changes to Kyber for the user to approve.
 _Avoid_: Review, post-mortem, learn loop
 
 **Usage record**:
@@ -73,16 +73,28 @@ _Avoid_: Telemetry, analytics, log
 ### Skills
 
 **Personal style**:
-A coding preference of Ben's that applies only where the repo's own rules allow it.
+A coding preference of one person's that applies only where the repo's own rules allow it.
 _Avoid_: House style, personal rule
 
 **Deprecated**:
-A skill marked as replaced or unused; it stays in Kyber until Ben decides to remove it.
+A skill marked as replaced or unused; it stays in Kyber until the user decides to remove it.
 _Avoid_: Retired, obsolete, legacy
 
 **Extension skill**:
 A skill that names a base skill, uses it unchanged, and adds rules that take precedence over it.
 _Avoid_: Addendum, local addendum, override, wrapper, plugin
+
+**Base**:
+The generic Kyber plugin: its skills, playbooks, router and `extensions/base/`, fit for anyone who installs it.
+_Avoid_: Core, default layer
+
+**Layer**:
+A folder outside the **Base**, holding `kyber-layer.json`, that adds a team's **Extension skills**, **Slot** fills and defaults; personal extensions in `~/.kyber/extensions/` act as the top layer.
+_Avoid_: Team plugin, overlay, profile
+
+**Slot**:
+A named capability a **Playbook** step needs that varies by team or person, such as the UI proof or the ticket tracker, filled by a **Layer** or the user and otherwise by the **Base** fallback.
+_Avoid_: Hook, plug point, adapter
 
 **Opt-in skill**:
 A skill Kyber ships but no **Playbook** calls by default; it runs only when asked for.

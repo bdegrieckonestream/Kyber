@@ -1,1 +1,1 @@
-metadata.extends is 'demo-personal', expected the folder name 'demo-skill'
+metadata.extends is 'demo-local', expected the folder name 'demo-skill'

@@ -1,1 +1,1 @@
-needs a line like '- extension `kyber/demo-skill` ... v2: <what changed>'
+needs a line like '- extension `base/demo-skill` ... v2: <what changed>'

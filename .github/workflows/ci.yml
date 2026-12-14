@@ -53,6 +53,9 @@ jobs:
       - name: config/defaults.json matches config/schema.json
         run: check-jsonschema --schemafile config/schema.json config/defaults.json
 
+      - name: config/layer.schema.json is a valid JSON Schema
+        run: check-jsonschema --check-metaschema config/layer.schema.json
+
       - name: Schema rejects a bad config
         run: |
           echo '{"schemaVersion": 1, "checkins": "sometimes"}' > /tmp/bad-config.json

@@ -1,3 +1,0 @@
-# demo-personal
-
-No frontmatter.
