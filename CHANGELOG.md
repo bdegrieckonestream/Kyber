@@ -2,6 +2,20 @@
 
 One section per plugin release, one line per item bump. Plugin versions follow SemVer: major for a router or `config/schema.json` `schemaVersion` change, minor for a new or changed playbook or a new skill, patch for small skill fixes.
 
+## 0.12.0
+
+The retro playbook (phase 7). Feedback and usage now feed back into Kyber, its team layers and the user's own setup, through draft PRs a person approves. The retro reads the records folders, never the plugin's own `feedback/` or `usage/`; sends each change to the repo that owns the item; and writes its bottleneck report into the records folder. It wires in no personal or team skill and ships no seeded output.
+
+- playbook `retro` v1: added, in `skills/kyber/playbooks/retro/`. Collects run records into the run block's records folder, clusters open feedback from every records folder (the run block's, `~/.kyber/records`, each loaded layer's) into one batched proposal (one form at the spec stop), names each cluster's owner (base, a layer, or personal), and opens one draft PR per owner repo; personal changes are made in place. Regenerates `BOTTLENECKS.md` in the records folder, tags items unused for 60 days deprecated in their owner's folder, proposes check-in loosening only from checkpoint outcomes and only in the user's own config, then closes the entries each PR addresses where they live. Bottleneck entries never become changes, and nothing is disabled or deleted.
+- skill `kyber` v7 → v8: `/kyber retro` routes to the retro playbook, and the **Playbooks** table lists `retro`. Deprecated skills still load and are recorded as usual. The run record attached to a PR is unedited and in full, which a cloud run must do. `principle-drift` entries cite a name from `PRINCIPLES.md`.
+- `skills/kyber/scripts/kyber_retro.py`: `collect` (run records from PRs via `gh`, from files, and finished runs in `~/.kyber/runs`; skips what any records folder holds), `report` (records folders read, clusters with owners, bottlenecks, unused items, loosening evidence, proposals by owner), `bottlenecks` (refuses a path inside the plugin), `deprecate` (base skills and resolved extensions, in their owner's folder; adds `metadata.deprecated` and bumps `kyber-version`; `--lift` removes it), `close`. Resolves the same config as the run block; `--kyber` names the base plugin and `--records` overrides the records folders. Standard library only.
+- `skills/kyber/scripts/kyber_run.py`: the run record's Markdown carries a searchable marker line and embeds each feedback entry's text, so a cloud run's PR holds everything the retro collects. `append_usage_row` is split out for reuse.
+- `skills/kyber/scripts/kyber_records.py`: a standard-library reader for feedback entries (`read_entry`), and `principle` checked against `PRINCIPLES.md`.
+- `PRINCIPLES.md`: the principles file, Kyber's nine from the settled decisions plus poteto-mode's 24, one line each.
+- `scripts/check_items.py`: `metadata.deprecated` must read `"YYYY-MM-DD: <reason>"`.
+- `scripts/check_records.py`: checks a cited `principle` against `PRINCIPLES.md` when the checked folder has one.
+- `feedback/README.md`, `usage/README.md`, `README.md`: how the retro reads the records folders and routes changes by owner. `AGENTS.md`: glossary adds Bottleneck report, Owner and Loosening candidate.
+
 ## 0.11.0
 
 - skill `kyber-help` v1: added. `/kyber-help` says what to do next from the repo's state and picks the playbook, skill or principle for a situation, handing back one prompt; adapted from pstack's `poteto-help` (`cursor/plugins@69cc683`) and the flow in Matt Pocock's `ask-matt` (`mattpocock/skills@26fa27a`). `scripts/kyber_state.py` (standard library) reads git, dated `docs/worklog/` sessions, `docs/specs/` and any `--docs` folder from a `docs-layout` fill, splits the newest ticket graph into frontier, skipped and blocked tickets, and lists unfinished runs. It reads layers and slots from the run block: `to-spec` and grills follow `docs-layout`, `to-tickets` follows `ticket-batch`, ticket status comes through `ticket-tracker`, and skills a layer adds are routed by their description.

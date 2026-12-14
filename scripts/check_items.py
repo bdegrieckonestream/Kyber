@@ -15,6 +15,8 @@ Rules (design section 8):
   `upstream-commit` (full 40-character SHA) are present;
 - kyber items carry no upstream-* keys;
 - `upstream-name`, when present, differs from `name` (it records a rename);
+- `metadata.deprecated`, when present, reads "YYYY-MM-DD: <reason>"; the
+  item stays installed and enabled until a person removes it;
 - playbooks use the folder layout playbooks/<name>/PLAYBOOK.md, and a
   playbook name is used by one router only, since `disabled.playbooks` and
   CHANGELOG lines name playbooks without their router;
@@ -36,8 +38,9 @@ ORIGINS = ("pstack", "matt", "kyber")
 LOCAL_ORIGINS = ("kyber",)
 UPSTREAM_REQUIRED = ("upstream-repo", "upstream-path", "upstream-commit")
 UPSTREAM_KEYS = UPSTREAM_REQUIRED + ("upstream-name",)
-KYBER_KEYS = ("kyber-version", "origin", "extends") + UPSTREAM_KEYS
+KYBER_KEYS = ("kyber-version", "origin", "extends", "deprecated") + UPSTREAM_KEYS
 SHA = re.compile(r"[0-9a-f]{40}")
+DEPRECATED = re.compile(r"\d{4}-\d{2}-\d{2}: \S.*")
 NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 
 
@@ -72,6 +75,10 @@ def check_item(root: Path, item: ItemRef) -> list[str]:
         errors.append("metadata.kyber-version is missing")
     elif isinstance(version, str) and not (version.isdigit() and int(version) >= 1):
         errors.append(f"metadata.kyber-version {version!r} must be a positive integer string like \"1\"")
+
+    deprecated = metadata.get("deprecated")
+    if isinstance(deprecated, str) and not DEPRECATED.fullmatch(deprecated):
+        errors.append(f"metadata.deprecated {deprecated!r} must read \"YYYY-MM-DD: <reason>\"")
 
     origin = metadata.get("origin")
     if origin is None:

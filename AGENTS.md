@@ -82,9 +82,21 @@ _Avoid_: Process violation, rule break
 A delay caused by infrastructure outside Kyber, such as a missing ready sim on a cloud agent.
 _Avoid_: Blocker, slowness
 
+**Bottleneck report**:
+The running, generated ranking of open **Bottlenecks** (and slow steps) by time lost, generated into `BOTTLENECKS.md` in the records folder to take to whoever owns that infrastructure.
+_Avoid_: Slow-things log, infra report
+
 **Retro**:
-The **Playbook** that turns open **Feedback entries** into proposed changes to Kyber for the user to approve.
+The **Playbook** that turns open **Feedback entries** into proposed changes, each in the repo of the **Owner** of the item it changes, for a person to approve.
 _Avoid_: Review, post-mortem, learn loop
+
+**Owner**:
+Where a change to an item goes: `base` (Kyber itself), a **Layer** by name, or `personal` (the user's own `~/.kyber/`). The **Retro** opens one PR per owner repo.
+_Avoid_: Maintainer, target repo
+
+**Loosening candidate**:
+A **Checkpoint** approved unchanged at several stops in a row at one **Check-in level**, which the **Retro** proposes to stop less often.
+_Avoid_: Auto-approve, trusted checkpoint
 
 **Usage record**:
 A one-line record of which **Playbook** and skills a **Run** used.

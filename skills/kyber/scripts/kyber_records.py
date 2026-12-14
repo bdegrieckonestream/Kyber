@@ -6,7 +6,8 @@ accepts is a record CI accepts. Standard library only.
 
 A feedback entry is feedback/YYYY-MM-DD-<slug>.md: YAML frontmatter, then
 Markdown sections. A usage file is usage/YYYY-MM.md: a title, a fixed table
-header, then one row per run, appended and never rewritten.
+header, then one row per run, appended and never rewritten. PRINCIPLES.md
+names the principles a principle-drift entry may cite.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import re
+from pathlib import Path
 
 CATEGORIES = ("requirement-miss", "defect", "slow", "friction", "bottleneck", "clarity", "principle-drift")
 SHIFT_LEFT = ("requirement-miss", "defect")
@@ -93,6 +95,9 @@ CHECKPOINT_LIST = re.compile(
 )
 SEMVER = re.compile(r"\d+\.\d+\.\d+")
 
+PRINCIPLES_FILE = "PRINCIPLES.md"
+PRINCIPLE_LINE = re.compile(r"^- `([a-z0-9][a-z0-9-]*)`:", re.M)
+
 
 def slugify(text: str, words: int = 7) -> str:
     parts = re.findall(r"[a-z0-9]+", text.lower())
@@ -123,8 +128,24 @@ def required_sections(category: object) -> tuple[str, ...]:
     return (HAPPENED, WANTED)
 
 
-def validate_feedback(name: str, fm: dict, body: str, siblings: set[str] | None = None) -> list[str]:
-    """Errors for one feedback entry. `siblings` is every file name in feedback/, for `related`."""
+def principle_names(text: str) -> set[str]:
+    """The principle names PRINCIPLES.md defines, one `- `name`: ...` line each."""
+    return set(PRINCIPLE_LINE.findall(text))
+
+
+def load_principles(root: Path) -> set[str] | None:
+    """Principle names from <root>/PRINCIPLES.md, or None when the file is absent."""
+    try:
+        return principle_names((root / PRINCIPLES_FILE).read_text(encoding="utf-8"))
+    except OSError:
+        return None
+
+
+def validate_feedback(
+    name: str, fm: dict, body: str, siblings: set[str] | None = None, principles: set[str] | None = None
+) -> list[str]:
+    """Errors for one feedback entry. `siblings` is every file name in feedback/, for `related`;
+    `principles` is every name in PRINCIPLES.md, for `principle`."""
     errors: list[str] = []
     match = FEEDBACK_NAME.fullmatch(name)
     if not match:
@@ -181,6 +202,8 @@ def validate_feedback(name: str, fm: dict, body: str, siblings: set[str] | None 
                 errors.append(f"{key} applies only to {' and '.join(SHIFT_LEFT)} entries")
     if category == "principle-drift" and "principle" not in fm:
         errors.append("principle-drift entries need principle (the principle broken)")
+    if "principle" in fm and principles is not None and fm["principle"] not in principles:
+        errors.append(f"principle {fm['principle']!r} is not a principle in {PRINCIPLES_FILE}")
     cost_keys = ("cost", "cause", "fix-target", "savings")
     if category in COST_SHAPED:
         for key in cost_keys:
@@ -253,6 +276,70 @@ def render_feedback(fm: dict, body_sections: dict[str, str]) -> str:
         if text and text.strip():
             out += f"\n## {heading}\n\n{text.strip()}\n"
     return out
+
+
+def _read_scalar(raw: str) -> object:
+    raw = raw.strip()
+    if raw.startswith('"'):
+        return json.loads(raw)
+    if raw.startswith("'") and raw.endswith("'") and len(raw) >= 2:
+        return raw[1:-1].replace("''", "'")
+    if re.fullmatch(r"-?\d+", raw):
+        return int(raw)
+    date = iso_date(raw)
+    return dt.date.fromisoformat(date) if date else raw
+
+
+def read_entry(text: str) -> tuple[dict, str]:
+    """Split a feedback entry into (frontmatter, body), standard library only.
+
+    Reads the subset render_feedback writes: `key: scalar`, and `key:` followed
+    by indented `- item` lines (a list) or `name: scalar` lines (a mapping).
+    Raises ValueError on anything else.
+    """
+    text = text.replace("\r\n", "\n").lstrip("\ufeff")
+    if not text.startswith("---\n"):
+        raise ValueError("no frontmatter: file must start with a '---' line")
+    end = text.find("\n---\n", 3)
+    if end < 0:
+        if text.endswith("\n---"):
+            end = len(text) - 4
+        else:
+            raise ValueError("frontmatter has no closing '---' line")
+    block, body = text[4:end], text[end + 5 :]
+    fm: dict = {}
+    current: str | None = None
+    for line in block.split("\n"):
+        if not line.strip():
+            continue
+        if not line.startswith(" "):
+            key, sep, value = line.partition(":")
+            if not sep or not re.fullmatch(r"[a-z][a-z0-9-]*", key):
+                raise ValueError(f"cannot read frontmatter line {line!r}")
+            if value.strip():
+                fm[key], current = _read_scalar(value), None
+            else:
+                fm[key], current = None, key
+            continue
+        if current is None:
+            raise ValueError(f"indented line {line!r} has no parent key")
+        item = line.strip()
+        if item.startswith("- "):
+            if fm[current] is None:
+                fm[current] = []
+            if not isinstance(fm[current], list):
+                raise ValueError(f"{current} mixes list items and keys")
+            fm[current].append(_read_scalar(item[2:]))
+        else:
+            key, sep, value = item.partition(":")
+            if not sep:
+                raise ValueError(f"cannot read frontmatter line {line!r}")
+            if fm[current] is None:
+                fm[current] = {}
+            if not isinstance(fm[current], dict):
+                raise ValueError(f"{current} mixes list items and keys")
+            fm[current][key.strip()] = _read_scalar(value)
+    return fm, body
 
 
 def usage_title(year: int, month: int) -> str:

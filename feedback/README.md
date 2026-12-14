@@ -30,7 +30,7 @@ Two kinds of author write here:
 | `task-type`, `repo`, `playbook`, `step` | no | Where it happened |
 | `items` | no | Item versions in play, `skill/<name>`, `playbook/<name>` or `extension/<owner>/<base>` mapped to its `kyber-version`. `kyber_run.py feedback --run` fills it from the run |
 | `caught-at`, `earliest-catch` | `requirement-miss` and `defect` only | A **Catch stage**, below |
-| `principle` | `principle-drift` only | The principle the run departed from |
+| `principle` | `principle-drift` only | The principle the run departed from, by its name in [`PRINCIPLES.md`](../PRINCIPLES.md) |
 | `cost`, `cause`, `fix-target`, `savings` | `slow` and `bottleneck` only | The slow-things shape, below |
 | `related` | no | Other file names in this folder about the same thing |
 | `source` | no | Where the entry came from, when it wasn't written here first |
@@ -53,7 +53,7 @@ Two kinds of author write here:
 
 ## Slow and bottleneck entries
 
-These use a slow-things shape, so the retro can rank them and roll bottlenecks into a report the user can take to whoever owns the infrastructure:
+These use a slow-things shape, so the retro can rank them and roll bottlenecks into `BOTTLENECKS.md`, a generated report the user can take to whoever owns the infrastructure:
 
 - `cost`: the observed cost, measured (`74 s`, `19 min`, `about 6 turns`), or `unmeasured`. Take it from the run record's step times when the run has one.
 - `cause`: `measured` when the cause was tested, `suspected` when it's a guess. Say which in the `## Cause` section too.
@@ -66,7 +66,15 @@ Every entry has `## What happened`. `slow` and `bottleneck` entries add `## Caus
 
 ## Repeats
 
-Before writing an entry, search this folder for the same root cause. When one exists, add the new evidence to it instead of writing a new file: `kyber_run.py update <file> --note "<what happened, with numbers>" [--run <id>]` adds a dated `**Update, YYYY-MM-DD.**` paragraph to its `## What happened`.
+Before writing an entry, search this folder for the same root cause. When one exists, add the new evidence to it instead of writing a new file: `kyber_run.py update <file> --note "<what happened, with numbers>" [--run <id>]` adds a dated `**Update, YYYY-MM-DD.**` paragraph to its `## What happened`. The bottleneck report counts each of those paragraphs as one more time the issue was seen.
+
+## The retro
+
+The `retro` playbook (`/kyber retro`, `skills/kyber/playbooks/retro/PLAYBOOK.md`) reads entries from every records folder, never from this one: the run block's `records` folder, `~/.kyber/records`, and each loaded layer's records folder. `skills/kyber/scripts/kyber_retro.py` does the counting:
+
+- It first collects entries embedded in run records attached to PRs (cloud runs leave nothing else behind) into the run block's records folder. An entry any records folder already holds is skipped.
+- It clusters open entries outside `bottleneck`, by `related` links and by the place before the colon in `fix-target`, and names each cluster's owner: the repo its change goes to. A `fix-target` whose first word is `base` (or `kyber`), `personal`, or a loaded layer's name picks that owner; otherwise the entries' `items` do (`extension/<owner>/<base>` names its owner, any other item is base). Each owner gets its own draft PR. Entries a PR fixes become `addressed`, with the PR in `resolution`, in the folder they live in. Entries the user dismisses become `dismissed`, with the stated reason.
+- `bottleneck` entries never become changes. They, and the open `slow` entries, are ranked by time lost in `BOTTLENECKS.md`, which the retro writes at the top of the run block's records folder (never into the plugin) and nobody edits by hand. A bottleneck entry stays open until the user dismisses it.
 
 ## Seed entries
 

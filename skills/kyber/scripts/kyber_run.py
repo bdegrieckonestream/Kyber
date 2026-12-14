@@ -13,7 +13,8 @@ Usage:
   kyber_run.py update FILE --note TEXT
 
 The run record is $KYBER_HOME/runs/<id>.json (default ~/.kyber/runs), with a
-Markdown copy written at `finish` for attaching to the PR. `finish` appends
+Markdown copy written at `finish` for attaching to the PR; it embeds the run's
+feedback entries so the retro can collect them from the PR. `finish` appends
 one line to usage/YYYY-MM.md. `feedback` writes feedback/YYYY-MM-DD-<slug>.md
 and refuses an entry CI would reject. `update` folds a repeat into an existing
 entry as a dated paragraph.
@@ -45,6 +46,8 @@ import kyber_records as kr  # noqa: E402
 PLUGIN_ROOT = Path(__file__).resolve().parents[3]
 STEP_STATUSES = ("done", "failed", "skipped")
 PASSED = "passed"
+RUN_MARKER = "Kyber run record. The retro collects its usage line and feedback entries from this PR."
+ENTRY_FENCE = "````"
 
 
 class RunError(Exception):
@@ -216,31 +219,40 @@ def usage_cells(run: dict) -> list[str]:
     ]
 
 
-def append_usage(root: Path, run: dict) -> Path:
-    cells = usage_cells(run)
+def append_usage_row(root: Path, cells: list[str]) -> Path:
+    """Append one usage row to its month's file, unless the run already has a row there."""
     errors = kr.validate_usage_row(cells)
     if errors:
         raise RunError("usage line rejected: " + "; ".join(errors))
-    started = parse_stamp(run["started"])
-    path = root / "usage" / f"{started:%Y-%m}.md"
+    started = kr.STARTED.fullmatch(cells[0])
+    path = root / "usage" / f"{started.group(1)}-{started.group(2)}.md"
     path.parent.mkdir(parents=True, exist_ok=True)
     text = path.read_text(encoding="utf-8") if path.is_file() else ""
-    if run["id"] in text:
+    if cells[1] in text:
         return path
     if not text:
-        text = f"{kr.usage_title(started.year, started.month)}\n\n{kr.usage_header()}\n"
+        text = f"{kr.usage_title(int(started.group(1)), int(started.group(2)))}\n\n{kr.usage_header()}\n"
     elif not text.endswith("\n"):
         text += "\n"
     path.write_text(text + kr.usage_row(cells) + "\n", encoding="utf-8")
     return path
 
 
-def render_run(run: dict) -> str:
+def append_usage(root: Path, run: dict) -> Path:
+    return append_usage_row(root, usage_cells(run))
+
+
+def render_run(run: dict, records: Path | None = None) -> str:
+    """The run record as Markdown for the PR. With `records`, each feedback entry's text is embedded
+    so the retro can collect it from the PR when the run's own files are gone (a cloud run)."""
+
     def cell(text: object) -> str:
         return str(text).replace("|", "\\|").replace("\n", " ") if text not in (None, "") else "-"
 
     lines = [
         f"# Run {run['id']}",
+        "",
+        RUN_MARKER,
         "",
         "| Field | Value |",
         "| --- | --- |",
@@ -275,6 +287,12 @@ def render_run(run: dict) -> str:
         lines += ["", "## Usage line", "", kr.usage_row(usage_cells(run))]
     if run["feedback"]:
         lines += ["", "## Feedback entries", ""] + [f"- `{f}`" for f in run["feedback"]]
+        for rel in run["feedback"]:
+            path = records / rel if records else None
+            if path is None or not path.is_file():
+                continue
+            lines += ["", f"<details><summary>{rel}</summary>", "", ENTRY_FENCE + "markdown"]
+            lines += [path.read_text(encoding="utf-8").rstrip("\n"), ENTRY_FENCE, "", "</details>"]
     return "\n".join(lines) + "\n"
 
 
@@ -287,9 +305,10 @@ def finish(args: argparse.Namespace) -> str:
         if not s["ended"]:
             s["ended"], s["status"] = moment, "unfinished"
     run["ended"], run["outcome"], run["pr"] = moment, args.outcome, args.pr
-    usage = append_usage(records_root(args.records), run)
+    root = records_root(args.records)
+    usage = append_usage(root, run)
     path = save_run(run)
-    markdown = render_run(run)
+    markdown = render_run(run, root)
     path.with_suffix(".md").write_text(markdown, encoding="utf-8")
     return f"{markdown}\nRun record: {path.with_suffix('.md')}\nUsage line appended to: {usage}\n"
 
@@ -367,7 +386,7 @@ def feedback(args: argparse.Namespace) -> Path:
         name, n = f"{base}-{n}.md", n + 1
     siblings = {p.name for p in folder.glob("*.md")} if folder.is_dir() else set()
     text = kr.render_feedback(fm, body)
-    errors = kr.validate_feedback(name, fm, text.split("\n---\n", 1)[1], siblings)
+    errors = kr.validate_feedback(name, fm, text.split("\n---\n", 1)[1], siblings, kr.load_principles(args.plugin))
     if errors:
         raise RunError("feedback entry rejected:\n" + "\n".join(f"  - {e}" for e in errors))
     folder.mkdir(parents=True, exist_ok=True)
@@ -482,7 +501,8 @@ def main(argv: list[str] | None = None) -> int:
             print(finish(args), end="")
         elif args.command == "show":
             run = load_run(args.run)
-            print(json.dumps(run, indent=2) if args.format == "json" else render_run(run), end="" if args.format == "md" else "\n")
+            markdown = render_run(run, records_root(args.records))
+            print(json.dumps(run, indent=2) if args.format == "json" else markdown, end="" if args.format == "md" else "\n")
         elif args.command == "feedback":
             print(feedback(args))
         else:

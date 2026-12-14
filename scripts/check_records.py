@@ -3,7 +3,8 @@
 Usage: python scripts/check_records.py [--root DIR] [--base REF]
 
 - feedback/*.md (except README.md): the file name, frontmatter and sections of
-  a feedback entry (see feedback/README.md).
+  a feedback entry (see feedback/README.md), and that a cited `principle` is in
+  PRINCIPLES.md.
 - usage/*.md (except README.md): the title, table header and every row of a
   monthly usage file (see usage/README.md).
 - With --base, usage files are append-only: each one must start with its text
@@ -40,6 +41,7 @@ def check_feedback(root: Path) -> list[str]:
     errors: list[str] = []
     files = record_files(root, "feedback")
     siblings = {p.name for p in files}
+    principles = kr.load_principles(root)
     for path in files:
         where = f"feedback/{path.name}"
         if path.suffix != ".md":
@@ -51,7 +53,7 @@ def check_feedback(root: Path) -> list[str]:
         except FrontmatterError as exc:
             errors.append(f"{where}: {exc}")
             continue
-        errors += [f"{where}: {e}" for e in kr.validate_feedback(path.name, fm, body(text), siblings)]
+        errors += [f"{where}: {e}" for e in kr.validate_feedback(path.name, fm, body(text), siblings, principles)]
     return errors
 
 
