@@ -7,7 +7,10 @@ Usage:
 
 `update` runs `git pull --ff-only` in the plugin folder (this script's plugin,
 or --root) and prints the version and commit before and after. Cursor loads
-the new files after a restart or Developer: Reload Window.
+the new files after a restart or Developer: Reload Window. When this script
+runs from skills copied into ~/.cursor/skills by scripts/install-skills (a
+`.plugin-root` file sits next to SKILL.md), `update` then runs that installer
+with its pull step off, so the copies match the pulled clone.
 
 `add-layer` takes an owner/name GitHub repo (for example
 bdegrieckonestream/Kyber-OneStream), a clone URL, or a local folder. A repo is
@@ -31,6 +34,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -65,6 +69,28 @@ def gh_signed_in() -> bool:
     return shutil.which("gh") is not None and run(["gh", "auth", "status"]).returncode == 0
 
 
+def resync_command(root: Path, windows: bool | None = None) -> list[str]:
+    if os.name == "nt" if windows is None else windows:
+        shell = shutil.which("powershell") or shutil.which("pwsh") or "powershell"
+        return [shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(root / "scripts" / "install-skills.ps1"), "-NoPull"]
+    return ["bash", str(root / "scripts" / "install-skills.sh"), "--no-pull"]
+
+
+def resync(root: Path) -> str:
+    cmd = resync_command(root)
+    env = {**os.environ, "KYBER_CLONE": str(root)}
+    try:
+        proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8", errors="replace", env=env)
+    except OSError as exc:
+        raise InstallError(f"pulled, but can't re-sync the copied skills ({cmd[0]}: {exc}); rerun scripts/install-skills from {root}") from exc
+    if proc.returncode:
+        raise InstallError(
+            f"pulled, but re-syncing the copied skills failed (exit {proc.returncode}): {(proc.stderr or proc.stdout).strip()}\n"
+            f"Rerun scripts/install-skills from {root}."
+        )
+    return (proc.stdout + proc.stderr).strip()
+
+
 def update(root: Path) -> dict:
     if not (root / ".git").exists():
         raise InstallError(
@@ -73,6 +99,8 @@ def update(root: Path) -> dict:
     old, old_commit = kc.plugin_version(root), git("rev-parse", "HEAD", cwd=root)
     git("pull", "--ff-only", cwd=root)
     new, new_commit = kc.plugin_version(root), git("rev-parse", "HEAD", cwd=root)
+    synced = kc.POINTER.is_file()
+    output = resync(root) if synced else None
     return {
         "folder": str(root),
         "old": old,
@@ -80,6 +108,8 @@ def update(root: Path) -> dict:
         "oldCommit": old_commit,
         "newCommit": new_commit,
         "changed": old_commit != new_commit,
+        "copiedSkills": synced,
+        "resync": output,
     }
 
 

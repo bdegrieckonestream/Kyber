@@ -2,7 +2,7 @@
 name: kyber
 description: "Kyber's front door. Routes a task to a playbook, resolves Kyber's config (check-in level, disabled items, model roles, team layers, slots, extension skills), runs the steps, proves the result, and records the run (step timing, usage line, feedback). Use for /kyber, /kyber <task>, /kyber setup, /kyber setup update, /kyber feedback <note>, /kyber retro, or starting any task in a repo that uses Kyber."
 metadata:
-  kyber-version: "8"
+  kyber-version: "9"
   origin: kyber
 ---
 
@@ -10,7 +10,7 @@ metadata:
 
 `/kyber setup` runs **Setup** below, and `/kyber setup update` (or `/kyber update`) runs its **Update** action. `/kyber feedback <note>` runs **Feedback**. `/kyber retro` is a task routed straight to the `retro` playbook, `<kyber>/playbooks/retro/PLAYBOOK.md`. Anything else is a task: run **Run**.
 
-This file's folder is `<kyber>`: put its absolute path wherever this file says `<kyber>`. The plugin root is `<kyber>/../..`.
+This file's folder is `<kyber>`: put its absolute path wherever this file says `<kyber>`. The plugin root, written `<root>` below, is `<kyber>/../..`; when `<kyber>/.plugin-root` exists (the skills were copied into `~/.cursor/skills` by `scripts/install-skills`, with no plugin), `<root>` is the folder that file names, a full clone of Kyber.
 
 ## Run
 
@@ -117,12 +117,12 @@ If a `kyber_run.py` call fails, say so once in your reply and keep working; a br
 
 ## Feedback
 
-A Feedback entry is one observation about a run, from the user or from an agent; `<kyber>/../../feedback/README.md` defines the format, the categories and the catch stages.
+A Feedback entry is one observation about a run, from the user or from an agent; `<root>/feedback/README.md` defines the format, the categories and the catch stages.
 
 **`/kyber feedback <note>`** records the user's note at any time, in or out of a run.
 
 1. Pick the category yourself from the note: `requirement-miss`, `defect`, `slow`, `friction`, `bottleneck`, `clarity`, `principle-drift`. Pick the severity too.
-2. Fill what the category needs from the note and the run: catch stage and earliest possible catch stage for `requirement-miss` and `defect`; for `principle-drift`, the principle's name from `<kyber>/../../PRINCIPLES.md`; cost, measured or suspected cause, fix target and expected savings for `slow` and `bottleneck`. Only when the note leaves a required field truly open, ask for it, all in one form with your recommended answer first.
+2. Fill what the category needs from the note and the run: catch stage and earliest possible catch stage for `requirement-miss` and `defect`; for `principle-drift`, the principle's name from `<root>/PRINCIPLES.md`; cost, measured or suspected cause, fix target and expected savings for `slow` and `bottleneck`. Only when the note leaves a required field truly open, ask for it, all in one form with your recommended answer first.
 3. Search the records folder's `feedback/` for an open entry with the same root cause. If there is one, run `kyber_run.py update <file> --note "<the new evidence>"` instead of writing a new entry.
 4. Otherwise run `python3 <kyber>/scripts/kyber_run.py feedback --author <handle> --category <c> --severity <s> --title "<one line>" --happened "<what happened>" --wanted "<what the user wanted>"`, plus `--run <id>` inside a run (it fills the repo, playbook and item versions), and the category's fields: `--caught-at`, `--earliest-catch`, `--principle`, `--cost`, `--cause measured|suspected`, `--cause-text`, `--fix-target`, `--savings`, `--fix`. The author is the run block's handle; with no handle, use the local part of `git config user.email`, lowercased. Exit 2 lists what the entry is missing; fix and rerun.
 5. Report the file written.
@@ -153,6 +153,6 @@ Setup doesn't migrate old pstack settings, write Cursor rules, or offer to gener
 
 `/kyber setup update` (or `/kyber update`) updates the plugin in place; it asks nothing.
 
-1. Run `python3 <kyber>/scripts/kyber_install.py update`. It runs `git pull --ff-only` in the plugin folder and prints the version and commit before and after.
-2. Exit 2 means the folder isn't a git clone or the pull failed (local edits, a diverged branch, no network or credentials): show the error, and for a folder that isn't a clone, point to the install script (`scripts/install.ps1` or `scripts/install.sh`, per the README). Change nothing yourself.
+1. Run `python3 <kyber>/scripts/kyber_install.py update`. It runs `git pull --ff-only` in the plugin folder and prints the version and commit before and after. When the skills are copies (`copiedSkills` is set in its JSON), it then re-syncs them from the pulled clone.
+2. Exit 2 means the folder isn't a git clone or the pull failed (local edits, a diverged branch, no network or credentials): show the error, and for a folder that isn't a clone, point to the install script (`scripts/install.ps1` or `scripts/install.sh`, or `scripts/install-skills.ps1` or `.sh` for copied skills, per the README). Change nothing yourself.
 3. Report `Kyber <old> → <new>` (or "already up to date at <version>") with the two commits. When the version changed, add the matching `CHANGELOG.md` sections from the plugin folder in one or two lines each, and tell the user to restart Cursor or run **Developer: Reload Window** to load the new files.

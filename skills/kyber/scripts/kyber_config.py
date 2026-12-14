@@ -45,7 +45,27 @@ import re
 import sys
 from pathlib import Path
 
-PLUGIN_ROOT = Path(__file__).resolve().parents[3]
+SKILL_DIR = Path(__file__).resolve().parents[1]
+POINTER = SKILL_DIR / ".plugin-root"
+
+
+def find_plugin_root() -> Path:
+    """The Kyber clone: two folders above this skill, or the folder `.plugin-root` names.
+
+    scripts/install-skills copies the skills into ~/.cursor/skills for setups
+    where plugins are off. There the skill folder no longer sits in the clone,
+    so the installer writes the clone's path into `.plugin-root` next to
+    SKILL.md.
+    """
+    if not POINTER.is_file():
+        return SKILL_DIR.parents[1]
+    root = Path(POINTER.read_text(encoding="utf-8-sig").strip()).expanduser()
+    if not (root / ".cursor-plugin" / "plugin.json").is_file():
+        sys.exit(f"kyber: {POINTER} names {root}, which isn't a Kyber clone; rerun scripts/install-skills.ps1 (or .sh) from the clone")
+    return root
+
+
+PLUGIN_ROOT = find_plugin_root()
 CHECKPOINTS = ("requirements", "design", "spec", "build", "verify", "pr")
 STOPS = {
     "heavy": list(CHECKPOINTS),

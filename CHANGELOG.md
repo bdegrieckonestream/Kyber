@@ -2,6 +2,17 @@
 
 One section per plugin release, one line per item bump. Plugin versions follow SemVer: major for a router or `config/schema.json` `schemaVersion` change, minor for a new or changed playbook or a new skill, patch for small skill fixes.
 
+## 0.13.0
+
+Kyber without the plugin system, for teams whose admin blocks plugin imports. `scripts/install-skills.ps1` and `scripts/install-skills.sh` keep one full clone and copy the skills into `~/.cursor/skills`, where Cursor loads them on its own. The plugin route is unchanged.
+
+- skill `kyber` v8 → v9: the plugin root is `<kyber>/../..` unless `<kyber>/.plugin-root` names a clone (a copied install), written `<root>` in the Feedback section; **Update** says it re-syncs copied skills after the pull.
+- skill `kyber-help` v1 → v2: the same `.plugin-root` rule for its plugin root.
+- `scripts/install-skills.ps1`, `scripts/install-skills.sh`: clone or pull Kyber, copy each `skills/<name>/` into `~/.cursor/skills` with a `.kyber-managed` marker (unmanaged folders are skipped, retired managed ones removed), write `.plugin-root` into `kyber` and `kyber-help`, optionally copy the start rule into one repo's `.cursor/rules`, and warn about a leftover plugin clone or a pstack plugin.
+- `skills/kyber/scripts/kyber_config.py`: `PLUGIN_ROOT` follows `.plugin-root` when present (`find_plugin_root`), and stops with a fix when it names a folder that isn't a clone. `kyber_run.py` and `kyber_retro.py` use it.
+- `skills/kyber/scripts/kyber_install.py`: `update` re-syncs copied skills after the pull (`copiedSkills`, `resync` in its JSON).
+- `tests/test_install_skills.py`, `README.md`: the new route and its tests.
+
 ## 0.12.0
 
 The retro playbook (phase 7). Feedback and usage now feed back into Kyber, its team layers and the user's own setup, through draft PRs a person approves. The retro reads the records folders, never the plugin's own `feedback/` or `usage/`; sends each change to the repo that owns the item; and writes its bottleneck report into the records folder. It wires in no personal or team skill and ships no seeded output.

@@ -142,6 +142,40 @@ After restarting, open **Customize**: **kyber** should be listed among the plugi
 - `/kyber setup` asks your check-in level, budget, handle and records folder. It can also add a team layer: name a layer repo such as `bdegrieckonestream/Kyber-OneStream`, and setup clones it into `~/.kyber/layers/`, runs the layer's `scripts/link_*.py` (Kyber-OneStream links your onestream-developer checkout), and adds it to `layers`.
 - `/kyber setup update` (or `/kyber update`) pulls the latest Kyber and reports the old and new version. Rerunning the install command does the same.
 
+### With plugins off: install the skills directly
+
+When a team admin blocks plugin imports (GitHub imports and local plugins both), Cursor can still load Kyber as plain user skills. Cursor reads `~/.cursor/skills/<name>/SKILL.md` on its own, in every project, with no plugin and no admin switch involved. `scripts/install-skills.ps1` (Windows) and `scripts/install-skills.sh` (macOS, Linux) set that up:
+
+- They keep one full clone of Kyber, in `~/.kyber/kyber` (or the clone you run the script from), and copy each `skills/<name>/` folder into `~/.cursor/skills`. They copy rather than link, because links are unreliable on Windows (they need extra rights) and Cursor's own plugin loader skips some.
+- Kyber's skills read `config/`, `PRINCIPLES.md`, `extensions/` and `feedback/` through the plugin root, which was two folders above the skill. A copied skill has no such parent, so the script writes the clone's path into `.plugin-root` next to the `kyber` and `kyber-help` skills, and the router and its scripts follow it. The skills themselves are the same files as in the plugin.
+- Each copied folder gets a `.kyber-managed` file. A folder in `~/.cursor/skills` without it is yours: the script skips it with a warning and never overwrites it (`-Force` or `KYBER_FORCE=1` replaces it). Folders Kyber no longer ships are removed.
+- Rerunning the script pulls the clone and copies again, and so does `/kyber setup update`. To pull by hand, run `git pull --ff-only` in the clone and then the script with `-NoPull` (`--no-pull` on macOS and Linux).
+
+Windows (PowerShell). Install `git` and sign in to GitHub with `gh auth login` (or let Git Credential Manager prompt), and have `python3` on your path:
+
+```powershell
+& ([scriptblock]::Create((gh api repos/bdegrieckonestream/kyber/contents/scripts/install-skills.ps1 -H "Accept: application/vnd.github.raw" | Out-String)))
+```
+
+Without `gh`, or to run the script from a file:
+
+```powershell
+git clone https://github.com/bdegrieckonestream/kyber.git "$env:USERPROFILE\.kyber\kyber"
+powershell -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\.kyber\kyber\scripts\install-skills.ps1"
+```
+
+macOS or Linux:
+
+```bash
+gh api repos/bdegrieckonestream/kyber/contents/scripts/install-skills.sh -H "Accept: application/vnd.github.raw" | bash
+```
+
+Then restart Cursor (or run **Developer: Reload Window**) and run `/kyber setup`. Kyber's skills appear in **Customize > Skills** and the `/` menu as user skills, not as a plugin. If you already cloned Kyber into `plugins/local/kyber`, delete that folder, because Cursor would load both copies if local plugins ever get enabled. The script warns about it and about a pstack plugin.
+
+Cursor documents rules in two places only, a repo's `.cursor/rules` and the user rules in **Customize > Rules** (not files in your home folder), so the always-on rule that starts tasks through `/kyber` isn't installed for you. Without it, type `/kyber` to start a task. To add it to one repo, run the script with `-RuleRepo C:\path\to\repo` (`--rule-repo DIR` on macOS and Linux); or paste its one sentence, from `rules/kyber-start.mdc`, into **Customize > Rules** as a user rule.
+
+Limits of this route: copied skills are yours alone, not the team's, and Cloud Agents don't see `~/.cursor/skills` unless **Sync Skills for Cloud Agents** is on and your admin allows it. `KYBER_CLONE`, `KYBER_SKILLS_DIR`, `KYBER_REPO`, `KYBER_REPO_URL` and `KYBER_HOME` change where things go; the comments at the top of each script list them. The plugin route above is unchanged, and both can't be on at once.
+
 ## Configuration
 
 `config/defaults.json` ships the defaults. `config/schema.json` describes the shape. Per-user overrides live outside the repo in `~/.kyber/config.json` (or `$KYBER_HOME/config.json`) and merge over the defaults: objects key by key, while lists and values replace. `/kyber setup` writes that file; `python3 skills/kyber/scripts/kyber_config.py resolve` prints what a run will use.

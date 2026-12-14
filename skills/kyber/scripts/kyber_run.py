@@ -43,7 +43,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import kyber_config as kc  # noqa: E402
 import kyber_records as kr  # noqa: E402
 
-PLUGIN_ROOT = Path(__file__).resolve().parents[3]
+PLUGIN_ROOT = kc.PLUGIN_ROOT
 STEP_STATUSES = ("done", "failed", "skipped")
 PASSED = "passed"
 RUN_MARKER = "Kyber run record. The retro collects its usage line and feedback entries from this PR."
