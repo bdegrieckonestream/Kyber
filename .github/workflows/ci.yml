@@ -35,6 +35,9 @@ jobs:
       - name: Playbooks have no human branching and valid checkpoints
         run: python scripts/check_playbooks.py
 
+      - name: v1 items are untouched copies of their upstream
+        run: python scripts/check_vendored.py
+
       - name: Item versions, plugin SemVer bump and CHANGELOG match the diff
         if: github.event_name == 'pull_request'
         run: python scripts/check_versions.py --base "origin/${{ github.base_ref }}"
