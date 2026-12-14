@@ -2,6 +2,16 @@
 
 One section per plugin release, one line per item bump. Plugin versions follow SemVer: major for a router or `config/schema.json` `schemaVersion` change, minor for a new or changed playbook or a new skill, patch for small skill fixes.
 
+## 0.8.0
+
+One-step install and update. A script clones Kyber into Cursor's local plugin folder (or pulls it), and `/kyber setup` can update Kyber and add a team layer.
+
+- skill `kyber` v4 → v5: `/kyber setup update` (or `/kyber update`) pulls the plugin clone and reports the old and new version, commits and CHANGELOG sections, then asks for a restart. Setup's form gains an optional "add a team layer" question; a named repo (`owner/name`, a clone URL or a folder) is cloned into `~/.kyber/layers/`, its `scripts/link_*.py` run (Kyber-OneStream's `link_onestream_developer.py`, with `--link <checkout>` when it can't find one), and it's appended to `layers` once it loads.
+- `skills/kyber/scripts/kyber_install.py`: new. `update` (`git pull --ff-only` in the plugin folder, version and commit before and after) and `add-layer` (clone with `gh repo clone` when gh is signed in, else `git clone` over HTTPS; pull an existing clone; run link scripts; validate; write `layers` through `kyber_config.py setup`, writing nothing when the layer doesn't load). Standard library only.
+- `scripts/install.sh`, `scripts/install.ps1`: new. Clone into `~/.cursor/plugins/local/kyber` (`%USERPROFILE%` on Windows) or pull it and print the version change, warn when a pstack plugin is in `~/.cursor/plugins/` (marketplace plugins live in its `cache/`) or say it can't tell, create `~/.kyber/config.json` if missing, and point to a restart and `/kyber setup`. The PowerShell script runs on Windows PowerShell 5.1 and PowerShell 7, writes the config without a BOM, and throws rather than exits so the one-liner can't close the window.
+- `README.md`: the install section is rebuilt around the scripts, with an authenticated `gh api` one-liner for the private repo, a clone-first fallback, and a note that `$env:USERPROFILE` expands by itself.
+- `tests/test_install.py`: new; runs both install scripts and `kyber_install.py` against local repos. CI checks that `pwsh` is installed so the PowerShell cases run.
+
 ## 0.7.0
 
 Layer skills: a layer can declare the skills it brings, so its extensions can gate skills that live in the team's repo rather than in Kyber's base (for example the OneStream layer's `core-design-patterns` and DesignFlow gates over `onestream-developer/.claude/skills/`).

@@ -1,14 +1,14 @@
 ---
 name: kyber
-description: "Kyber's front door. Routes a task to a playbook, resolves Kyber's config (check-in level, disabled items, model roles, team layers, slots, extension skills), runs the steps, proves the result, and records the run (step timing, usage line, feedback). Use for /kyber, /kyber <task>, /kyber setup, /kyber feedback <note>, or starting any task in a repo that uses Kyber."
+description: "Kyber's front door. Routes a task to a playbook, resolves Kyber's config (check-in level, disabled items, model roles, team layers, slots, extension skills), runs the steps, proves the result, and records the run (step timing, usage line, feedback). Use for /kyber, /kyber <task>, /kyber setup, /kyber setup update, /kyber feedback <note>, or starting any task in a repo that uses Kyber."
 metadata:
-  kyber-version: "4"
+  kyber-version: "5"
   origin: kyber
 ---
 
 # Kyber
 
-`/kyber setup` runs **Setup** below. `/kyber feedback <note>` runs **Feedback**. Anything else is a task: run **Run**.
+`/kyber setup` runs **Setup** below, and `/kyber setup update` (or `/kyber update`) runs its **Update** action. `/kyber feedback <note>` runs **Feedback**. Anything else is a task: run **Run**.
 
 This file's folder is `<kyber>`: put its absolute path wherever this file says `<kyber>`. The plugin root is `<kyber>/../..`.
 
@@ -122,9 +122,19 @@ A Feedback entry is one observation about a run, from the user or from an agent;
    - Budget: `large — xhigh reasoning`, `medium — high reasoning`, `small — medium reasoning`. Mark the current one; `large` matches the defaults.
    - Handle, the author on their feedback entries: offer the GitHub login (`gh api user --jq .login`) and the local part of `git config user.email`, lowercased, plus `none`.
    - Team layers: offer the current list (recommended when set), `none`, and a free-text answer of comma-separated paths, each a layer folder or a repo with a `kyber/` folder holding `kyber-layer.json` (for example a team skill repo's checkout).
+   - Add a team layer (optional): `No` (recommended), and a free-text answer naming a layer repo as `owner/name` (for example `bdegrieckonestream/Kyber-OneStream`), a clone URL, or a local folder.
    - Records folder: `~/.kyber/records` (recommended), plus each loaded layer's `records` folder, for a team that keeps its records in its repo.
    - One question per role that step 2 flagged, offering the detected slugs at `xhigh` or below, `inherit-parent`, and `auto`. A panel role (a list) takes several.
-4. **Write.** Run `python3 <kyber>/scripts/kyber_config.py setup --checkins <level> --budget <size> --handle <handle|none> --layers <paths|none> --records <path|none> --available <file>`, plus `--role '<role>=<slug>[,<slug>...]'` per role answer. Exit 1 lists roles that still have no available model after the budget is applied; ask those in one more form and rerun with `--role`. Nothing is written until every role resolves.
-5. **Report** the file written, its contents, and the resolved run block.
+4. **Add the team layer**, only when the user named one. Run `python3 <kyber>/scripts/kyber_install.py add-layer <answer>`. It clones the repo into `~/.kyber/layers/<name>` (or pulls that clone), runs each `scripts/link_*.py` the layer ships (Kyber-OneStream's `link_onestream_developer.py` points its `onestream-developer` link at the user's checkout), checks the layer loads, and appends it to `layers` in `~/.kyber/config.json`. Exit 2 with a link script's error means it couldn't find the checkout it links: ask for that checkout's path in one form and rerun with `--link <path>`. Any other exit 2: show the error and go on without the layer. On success, use its printed `layers` as the team layers in step 5.
+5. **Write.** Run `python3 <kyber>/scripts/kyber_config.py setup --checkins <level> --budget <size> --handle <handle|none> --layers <paths|none> --records <path|none> --available <file>`, plus `--role '<role>=<slug>[,<slug>...]'` per role answer. Exit 1 lists roles that still have no available model after the budget is applied; ask those in one more form and rerun with `--role`. Nothing is written until every role resolves.
+6. **Report** the file written, its contents, the resolved run block, and the layer added in step 4 with its link script's output.
 
 Setup doesn't migrate old pstack settings, write Cursor rules, or offer to generate verification skills.
+
+### Update
+
+`/kyber setup update` (or `/kyber update`) updates the plugin in place; it asks nothing.
+
+1. Run `python3 <kyber>/scripts/kyber_install.py update`. It runs `git pull --ff-only` in the plugin folder and prints the version and commit before and after.
+2. Exit 2 means the folder isn't a git clone or the pull failed (local edits, a diverged branch, no network or credentials): show the error, and for a folder that isn't a clone, point to the install script (`scripts/install.ps1` or `scripts/install.sh`, per the README). Change nothing yourself.
+3. Report `Kyber <old> → <new>` (or "already up to date at <version>") with the two commits. When the version changed, add the matching `CHANGELOG.md` sections from the plugin folder in one or two lines each, and tell the user to restart Cursor or run **Developer: Reload Window** to load the new files.

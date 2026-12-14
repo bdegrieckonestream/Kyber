@@ -26,6 +26,9 @@ jobs:
       - name: Install dev requirements
         run: pip install -r requirements-dev.txt
 
+      - name: pwsh is installed, so tests/test_install.py runs install.ps1 instead of skipping it
+        run: pwsh -NoProfile -Command '$PSVersionTable.PSVersion.ToString()'
+
       - name: Check tests
         run: python -m pytest tests/ -q
 

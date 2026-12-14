@@ -70,25 +70,47 @@ Records go to `~/.kyber/records/` (with `feedback/` and `usage/` inside) unless 
 
 `extensions/base/<base-skill>/SKILL.md` holds Kyber's own extension skills, the only way to customize a vendored skill. Each one names its base skill (`metadata.extends`), uses it unchanged, adds rules that take precedence, and uses `origin: kyber`. Extensions sit outside `skills/`, so Cursor doesn't load them on their own; the router swaps one in when its base skill (Kyber's, or one a layer declares in `skills`) fires, picking a personal extension over a team layer's over the base's (see **Layers and slots**). None ship yet; the team extensions that used to live in `extensions/kyber/` moved out ([ADR-0006](docs/adr/0006-generic-base-with-team-and-personal-layers.md)).
 
-## Install locally
+## Install and update
 
-Clone the repo straight into Cursor's local plugin folder. Symlinks do not work: Cursor skips symlinks in that folder that point outside it.
+One command installs Kyber, and the same command updates it. The repo is private, so the command fetches the install script through the GitHub CLI (`gh`), signed in with `gh auth login`. Paste it as written.
 
 Windows (PowerShell):
 
 ```powershell
-git clone https://github.com/bdegrieckonestream/Kyber.git "$env:USERPROFILE\.cursor\plugins\local\kyber"
+& ([scriptblock]::Create((gh api repos/bdegrieckonestream/kyber/contents/scripts/install.ps1 -H "Accept: application/vnd.github.raw" | Out-String)))
 ```
 
 macOS or Linux:
 
 ```bash
-git clone https://github.com/bdegrieckonestream/Kyber.git ~/.cursor/plugins/local/kyber
+gh api repos/bdegrieckonestream/kyber/contents/scripts/install.sh -H "Accept: application/vnd.github.raw" | bash
 ```
 
-Then run **Developer: Reload Window** in Cursor and open **Customize**. **kyber** should be listed among the plugins. Update with `git pull` in that folder and reload.
+The script (`scripts/install.ps1` or `scripts/install.sh`):
 
-Before installing, uninstall the pstack marketplace plugin. Cursor loads both copies of a same-named skill rather than replacing one.
+1. Clones the repo into Cursor's local plugin folder, `%USERPROFILE%\.cursor\plugins\local\kyber` on Windows and `~/.cursor/plugins/local/kyber` elsewhere. If Kyber is already there, it runs `git pull` instead and prints the old and new version. The clone uses `gh repo clone` when `gh` is signed in, else `git clone` over HTTPS with your credential helper. It is a real clone, not a symlink: Cursor skips symlinks in that folder that point outside it.
+2. Warns if a pstack plugin is in Cursor's plugin folder (`~/.cursor/plugins/cache/` holds marketplace plugins), or says it can't tell when that folder is missing. Uninstall pstack in **Customize > Plugins**, because Cursor loads both copies of a same-named skill rather than replacing one. The cache can keep an uninstalled plugin's files, so the warning may linger after you uninstall.
+3. Creates `~/.kyber/config.json` if it's missing.
+4. Tells you to restart Cursor (or run **Developer: Reload Window**) and run `/kyber setup`.
+
+Without `gh`, clone first and then run the script from the clone; it sees the clone and only does steps 2 to 4:
+
+```powershell
+git clone https://github.com/bdegrieckonestream/kyber.git "$env:USERPROFILE\.cursor\plugins\local\kyber"
+& "$env:USERPROFILE\.cursor\plugins\local\kyber\scripts\install.ps1"
+```
+
+```bash
+git clone https://github.com/bdegrieckonestream/kyber.git ~/.cursor/plugins/local/kyber
+bash ~/.cursor/plugins/local/kyber/scripts/install.sh
+```
+
+`$env:USERPROFILE` expands to your home folder by itself (for example `C:\Users\you`) inside double quotes, so paste the PowerShell lines unchanged; don't type your own path in. If PowerShell refuses to run the script file, run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once, or use the `gh api` one-liner, which isn't a file.
+
+After restarting, open **Customize**: **kyber** should be listed among the plugins. Then:
+
+- `/kyber setup` asks your check-in level, budget, handle and records folder. It can also add a team layer: name a layer repo such as `bdegrieckonestream/Kyber-OneStream`, and setup clones it into `~/.kyber/layers/`, runs the layer's `scripts/link_*.py` (Kyber-OneStream links your onestream-developer checkout), and adds it to `layers`.
+- `/kyber setup update` (or `/kyber update`) pulls the latest Kyber and reports the old and new version. Rerunning the install command does the same.
 
 ## Configuration
 
@@ -146,7 +168,7 @@ python scripts/check_records.py
 python scripts/check_versions.py --base origin/main   # after committing
 ```
 
-`tests/fixtures/base/` is a small valid plugin tree; each folder under `tests/fixtures/items`, `playbooks` and `versions` overlays it with one broken (`fail-*`, errors listed in `expect.txt`) or fixed (`pass-*`) change.
+`tests/test_install.py` runs `scripts/install.sh` and `scripts/install.ps1` against a local repo in a throwaway home folder (`install.ps1` only where `pwsh` is installed; CI checks that it is) and tests `kyber_install.py`'s `update` and `add-layer`. `tests/fixtures/base/` is a small valid plugin tree; each folder under `tests/fixtures/items`, `playbooks` and `versions` overlays it with one broken (`fail-*`, errors listed in `expect.txt`) or fixed (`pass-*`) change.
 
 ## Licenses
 
