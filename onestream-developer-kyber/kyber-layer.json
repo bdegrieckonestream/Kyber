@@ -3,22 +3,22 @@
   "name": "onestream",
   "kyber": ">=0.6.0 <1.0.0",
   "extensions": "extensions",
-  "records": ".",
+  "records": "records",
   "config": {
     "pr": { "draft": true }
   },
   "slots": {
     "ticket-tracker": {
-      "skill": "core-jira-ticket",
+      "skill": "../.claude/skills/core-jira-ticket/SKILL.md",
       "pattern": "\\b(AIENG|XF)-\\d+\\b",
       "rule": "Jira keys are read through core-jira-ticket. Never change a ticket's status."
     },
     "ticket-batch": {
-      "skill": "jira-batch-publish",
+      "skill": "skills/jira-batch-publish/SKILL.md",
       "rule": "Publish approved slices to Jira with Blocks links, then write XXXX-tickets.json next to the spec."
     },
     "docs-layout": {
-      "skill": "domain-modeling",
+      "skill": "extensions/domain-modeling/SKILL.md",
       "rule": "Grills, specs and graph files go in docs/worklog/<YYYY-MM-DD>-<topic>/ (brainstorming/XXXX-grill-<topic>.md, designs/XXXX-spec-<title>.md, designs/XXXX-tickets.json); ADRs in docs/adr/."
     }
   }

@@ -1,6 +1,6 @@
 # Ben's personal layer (parked)
 
-Personal Kyber content lives outside every plugin, in `~/.kyber/`. This folder parks what was in the base plugin so it can be copied there.
+Personal Kyber content lives outside the plugin and outside team layers, in `~/.kyber/`. This folder parks what was in the base plugin so it can be copied there.
 
 | Path here | Copy to | What it is |
 | --- | --- | --- |
