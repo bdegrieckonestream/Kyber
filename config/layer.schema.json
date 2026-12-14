@@ -26,6 +26,11 @@
       "type": "string",
       "minLength": 1
     },
+    "skills": {
+      "description": "Skills this layer brings, so its extensions (and personal ones) can extend them. Each entry, relative to this file, is a skill folder holding SKILL.md or a folder of <name>/SKILL.md folders, for example \"skills\" or \"../.claude/skills\". The first layer to declare a name wins; a skill Kyber ships always wins.",
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
     "records": {
       "description": "Folder, relative to this file, holding the team's feedback/ and usage/. /kyber setup offers it; it's used only when you set records to it.",
       "type": "string",

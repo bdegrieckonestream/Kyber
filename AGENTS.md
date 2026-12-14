@@ -89,7 +89,7 @@ The generic Kyber plugin: its skills, playbooks, router and `extensions/base/`, 
 _Avoid_: Core, default layer
 
 **Layer**:
-A folder outside the **Base**, holding `kyber-layer.json`, that adds a team's **Extension skills**, **Slot** fills and defaults; personal extensions in `~/.kyber/extensions/` act as the top layer.
+A folder outside the **Base**, holding `kyber-layer.json`, that adds a team's skills, **Extension skills**, **Slot** fills and defaults; personal extensions in `~/.kyber/extensions/` act as the top layer.
 _Avoid_: Team plugin, overlay, profile
 
 **Slot**:

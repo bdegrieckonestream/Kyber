@@ -23,7 +23,7 @@ Kyber ships nothing team- or person-specific. Those live in layers:
 | Layer | Where | Holds |
 | --- | --- | --- |
 | Personal | `~/.kyber/extensions/<skill>/SKILL.md`, plus `slots` in `~/.kyber/config.json` | Your extensions (for example your branch-name rule on the `kyber` router) and slot fills |
-| Team | A folder holding `kyber-layer.json`, usually a `kyber/` folder in the team's own skill repo, listed in `layers` in `~/.kyber/config.json` | The team's extensions, slot fills, and defaults for `pr`, `git`, `ticket` and `disabled` |
+| Team | A folder holding `kyber-layer.json`, usually a `kyber/` folder in the team's own skill repo, listed in `layers` in `~/.kyber/config.json` | The team's skills, extensions, slot fills, and defaults for `pr`, `git`, `ticket` and `disabled` |
 | Base | This plugin's `skills/` and `extensions/base/` | Generic skills, playbooks and extensions |
 
 The router loads the first extension it finds for a skill: personal, then each team layer in the order `layers` lists them, then base. Your config wins over every layer's defaults. A layer is never found by scanning, so a team repo checked out on your machine does nothing until you list it:
@@ -43,6 +43,7 @@ An entry may name the layer folder itself or a repo whose `kyber/` folder holds 
   "name": "acme",
   "kyber": ">=0.6.0 <1.0.0",
   "extensions": "extensions",
+  "skills": ["skills", "../.claude/skills"],
   "records": "records",
   "config": { "pr": { "draft": true } },
   "slots": {
@@ -50,6 +51,8 @@ An entry may name the layer folder itself or a repo whose `kyber/` folder holds 
   }
 }
 ```
+
+`skills` lists skills the layer brings, each entry a skill folder or a folder of them, relative to the layer folder; the example covers the layer's own `skills/` and skills the repo already keeps in `.claude/skills/`. They count as base skills: the run block lists them under `# layer skills`, `disabled.skills` can turn them off, and an extension (the layer's, another layer's, or yours) can extend them. The first layer to declare a name wins, and a skill Kyber ships always wins over a layer's. Without `skills`, a layer can only extend Kyber's own skills.
 
 A **slot** is a capability a playbook step needs that differs by team: `ui-proof`, `ticket-tracker`, `ticket-batch`, `docs-layout` and `branch-naming`. Steps name the slot; the run block says how it's filled (your `slots`, else the first layer's, else the base fallback in `skills/kyber/SKILL.md`). A fill can give a `skill` (a name, or a path to its `SKILL.md`, relative to the layer folder), a `when`, a ticket key `pattern`, and a `rule`.
 
@@ -65,7 +68,7 @@ Records go to `~/.kyber/records/` (with `feedback/` and `usage/` inside) unless 
 
 `skills/<name>/SKILL.md` holds vendored skills. Their text is upstream's, unedited; the frontmatter `metadata` records `origin`, `upstream-repo`, `upstream-path` and the full `upstream-commit`. Skills written in this repo use `origin: kyber` and carry no `upstream-*` keys. Team and personal skills don't ship here; they live in layers.
 
-`extensions/base/<base-skill>/SKILL.md` holds Kyber's own extension skills, the only way to customize a vendored skill. Each one names its base skill (`metadata.extends`), uses it unchanged, adds rules that take precedence, and uses `origin: kyber`. Extensions sit outside `skills/`, so Cursor doesn't load them on their own; the router swaps one in when its base skill fires, picking a personal extension over a team layer's over the base's (see **Layers and slots**). None ship yet; the team extensions that used to live in `extensions/kyber/` moved out ([ADR-0006](docs/adr/0006-generic-base-with-team-and-personal-layers.md)).
+`extensions/base/<base-skill>/SKILL.md` holds Kyber's own extension skills, the only way to customize a vendored skill. Each one names its base skill (`metadata.extends`), uses it unchanged, adds rules that take precedence, and uses `origin: kyber`. Extensions sit outside `skills/`, so Cursor doesn't load them on their own; the router swaps one in when its base skill (Kyber's, or one a layer declares in `skills`) fires, picking a personal extension over a team layer's over the base's (see **Layers and slots**). None ship yet; the team extensions that used to live in `extensions/kyber/` moved out ([ADR-0006](docs/adr/0006-generic-base-with-team-and-personal-layers.md)).
 
 ## Install locally
 

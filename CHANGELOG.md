@@ -2,6 +2,14 @@
 
 One section per plugin release, one line per item bump. Plugin versions follow SemVer: major for a router or `config/schema.json` `schemaVersion` change, minor for a new or changed playbook or a new skill, patch for small skill fixes.
 
+## 0.7.0
+
+Layer skills: a layer can declare the skills it brings, so its extensions can gate skills that live in the team's repo rather than in Kyber's base (for example the OneStream layer's `core-design-patterns` and DesignFlow gates over `onestream-developer/.claude/skills/`).
+
+- skill `kyber` v3 → v4: the run block's layer skills load like Kyber's own skills, from the listed path or through their extension.
+- `config/layer.schema.json`: new `skills`, a list of paths relative to the layer folder, each a skill folder or a folder of `<name>/SKILL.md` folders.
+- `skills/kyber/scripts/kyber_config.py`: layer skills count as base skills for extensions and `disabled.skills`; the first layer to declare a name wins, a skill Kyber ships wins over any layer's (with a warning), and a missing entry warns. The run block gains a `# layer skills` section and `--format json` a `skills` map.
+
 ## 0.6.0
 
 Layers and slots: Kyber becomes a generic base ([ADR-0006](docs/adr/0006-generic-base-with-team-and-personal-layers.md), superseding grill decisions 1 and 6). Team and personal content leaves the plugin; it is parked on branch `cursor/onestream-layer-seed-b343` (extensions) and at commit `06ed92b` (seeded feedback), planned for a `kyber/` layer in `datasensesoftware/onestream-developer` and for Ben's `~/.kyber/`.

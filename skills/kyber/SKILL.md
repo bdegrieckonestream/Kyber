@@ -2,7 +2,7 @@
 name: kyber
 description: "Kyber's front door. Routes a task to a playbook, resolves Kyber's config (check-in level, disabled items, model roles, team layers, slots, extension skills), runs the steps, proves the result, and records the run (step timing, usage line, feedback). Use for /kyber, /kyber <task>, /kyber setup, /kyber feedback <note>, or starting any task in a repo that uses Kyber."
 metadata:
-  kyber-version: "3"
+  kyber-version: "4"
   origin: kyber
 ---
 
@@ -57,12 +57,13 @@ A run stops at a checkpoint only when the run block's `stops` names it (`heavy` 
 ## Skills and extensions
 
 - A skill in the run block's disabled skills is absent. If a step calls one, skip that part of the step and say so.
+- The run block's layer skills are skills a layer brings, outside this plugin. Treat each like one of Kyber's own: when a step or the user names it, or the task matches what it's for, read it from its path (or its extension, below). A layer skill that's also installed some other way is the same skill; the run block's path is the one to read.
 - When you would load a skill, because a step names it or its trigger matches, and the run block's extensions list it, read the extension's path instead. The extension tells you to use its base skill unchanged and adds rules that take precedence. The run block already picked the winner: personal (`~/.kyber/extensions/`), then each team layer in the order the `layers` config lists them, then Kyber's own (`extensions/base/`), then the base skill alone. Extensions never load on their own.
 - Before applying an extension's rules, check the repo's own rules (`AGENTS.md`, `.cursor/rules`, lint config). The repo wins; say so when it does.
 
 ## Layers
 
-A **layer** is a folder holding `kyber-layer.json`, outside this plugin. Team layers live in a team's own repo (for example a `kyber/` folder in the team's skill repo); the `layers` list in `~/.kyber/config.json` names them, first listed wins, and an entry may name the layer folder or the repo that holds it in `kyber/`. A layer adds extensions, slot fills, and team defaults for `pr`, `git`, `ticket` and `disabled`; the user's own config wins over every layer. Personal extensions live in `~/.kyber/extensions/<base-skill>/SKILL.md` and win over every layer. The run block lists the layers that loaded; a layer that's missing, invalid, or built for another Kyber version shows as a `# warning` and is skipped, never stopping the run.
+A **layer** is a folder holding `kyber-layer.json`, outside this plugin. Team layers live in a team's own repo (for example a `kyber/` folder in the team's skill repo); the `layers` list in `~/.kyber/config.json` names them, first listed wins, and an entry may name the layer folder or the repo that holds it in `kyber/`. A layer adds skills (its `skills` list), extensions for Kyber's skills or its own, slot fills, and team defaults for `pr`, `git`, `ticket` and `disabled`; the user's own config wins over every layer. Personal extensions live in `~/.kyber/extensions/<base-skill>/SKILL.md` and win over every layer. The run block lists the layers that loaded; a layer that's missing, invalid, or built for another Kyber version shows as a `# warning` and is skipped, never stopping the run.
 
 ## Slots
 

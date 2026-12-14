@@ -177,6 +177,44 @@ def test_first_listed_layer_wins(plugin: Path, home: Path, team: Path, tmp_path:
     assert run["pr"]["draft"] is False and run["extensions"]["pr"]["layer"] == "other"
 
 
+def test_layer_skills_can_be_disabled_and_extended(plugin: Path, home: Path, tmp_path: Path):
+    repo = tmp_path / "skill-repo"
+    team = layer(repo / "kyber", "team", skills=["skills", "../.claude/skills"])
+    for skill in ("batch-publish", "design-patterns", "designflow"):
+        folder = "kyber/skills" if skill == "batch-publish" else ".claude/skills"
+        write(repo / folder / skill / "SKILL.md", f"---\nname: {skill}\n---\n")
+    write(team / "extensions" / "design-patterns" / "SKILL.md", "gate\n")
+    write(team / "extensions" / "not-a-skill" / "SKILL.md", "orphan\n")
+    write(home / "extensions" / "batch-publish" / "SKILL.md", "mine\n")
+    user_config(home, {"schemaVersion": 1, "layers": [str(repo)], "disabled": {"skills": ["designflow"]}})
+    run = kc.resolve(plugin, home, None)
+    assert run["skills"] == {
+        "batch-publish": {"layer": "team", "path": str(repo / "kyber/skills/batch-publish/SKILL.md")},
+        "design-patterns": {"layer": "team", "path": str(repo / ".claude/skills/design-patterns/SKILL.md")},
+    }
+    assert run["extensions"]["design-patterns"] == {"layer": "team", "path": str(team / "extensions/design-patterns/SKILL.md")}
+    assert run["extensions"]["batch-publish"]["layer"] == "personal"
+    assert "not-a-skill" not in run["extensions"] and "designflow" not in run["extensions"]
+    assert run["warnings"] == []
+    text = kc.render_text(run)
+    assert "# layer skills" in text and f"design-patterns: {repo / '.claude/skills/design-patterns/SKILL.md'} (team)" in text
+
+
+def test_layer_skills_first_wins_and_kyber_skills_win_over_all(plugin: Path, home: Path, tmp_path: Path):
+    first = layer(tmp_path / "first", "first", skills=["one-skill", "missing"])
+    write(first / "one-skill" / "SKILL.md", "first\n")
+    second = layer(tmp_path / "second", "second", skills=["skills"])
+    for skill in ("one-skill", "tdd"):
+        write(second / "skills" / skill / "SKILL.md", "second\n")
+    user_config(home, {"schemaVersion": 1, "layers": [str(first), str(second)]})
+    run = kc.resolve(plugin, home, None)
+    assert run["skills"] == {"one-skill": {"layer": "first", "path": str(first / "one-skill/SKILL.md")}}
+    warnings = "\n".join(run["warnings"])
+    assert f"layer 'first' skills entry {first / 'missing'} does not exist" in warnings
+    assert "layer 'second' declares 'tdd', which kyber ships; kyber's is used" in warnings
+    assert run["extensions"]["tdd"]["layer"] == "base"
+
+
 def test_defaults_without_layers(plugin: Path, home: Path):
     run = kc.resolve(plugin, home, None)
     assert run["layers"] == [] and run["slots"] == {}
@@ -366,6 +404,9 @@ def test_layer_schema_matches_our_validator():
         {"layerVersion": 1, "name": "personal"},
         {"layerVersion": 1, "name": "team", "kyber": "0.6"},
         {"layerVersion": 1, "name": "team", "config": {"handle": "x"}},
+        {"layerVersion": 1, "name": "team", "skills": ["skills", "../.claude/skills"]},
+        {"layerVersion": 1, "name": "team", "skills": "skills"},
+        {"layerVersion": 1, "name": "team", "skills": [""]},
         {"name": "team"},
     ):
         ours = kc.validate(manifest, layer_schema, layer_schema) == []
@@ -376,4 +417,4 @@ def test_repo_config_resolves_without_warnings():
     run = kc.resolve(REPO_ROOT, Path("/nonexistent-kyber-home"), None)
     assert run["warnings"] == []
     assert set(run["extensions"]) == {p.parent.name for p in (REPO_ROOT / "extensions" / "base").glob("*/SKILL.md")}
-    assert run["layers"] == [] and run["pr"] == {"draft": False}
+    assert run["layers"] == [] and run["pr"] == {"draft": False} and run["skills"] == {}

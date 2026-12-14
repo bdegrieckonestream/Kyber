@@ -16,10 +16,12 @@ that wins for each base skill. `--format text` prints the block the router
 passes into every run.
 
 Layers are listed in the `layers` key: each entry is a folder holding
-kyber-layer.json, or a repo whose kyber/ folder holds it. Extensions are found
-in ~/.kyber/extensions/ (personal), then each layer's extensions folder in
-order, then this plugin's extensions/base/. A broken layer is skipped with a
-warning; it never stops a run.
+kyber-layer.json, or a repo whose kyber/ folder holds it. A layer's `skills`
+list declares skills it brings (each entry a skill folder or a folder of
+them); they count as base skills, so they can be disabled and extended.
+Extensions are found in ~/.kyber/extensions/ (personal), then each layer's
+extensions folder in order, then this plugin's extensions/base/. A broken
+layer is skipped with a warning; it never stops a run.
 
 `setup` folds the given answers into ~/.kyber/config.json, validates the merged
 config, and writes only the keys that differ from the defaults.
@@ -309,6 +311,7 @@ def load_layers(root: Path, home: Path, entries: list[str], schema: dict) -> tup
                 "path": str(found),
                 "kyber": spec,
                 "extensions": str(found / manifest.get("extensions", "extensions")),
+                "skills": [str(expand(entry, found)) for entry in manifest.get("skills", [])],
                 "records": str(found / manifest["records"]) if "records" in manifest else None,
                 "config": manifest.get("config", {}),
                 "slots": manifest.get("slots", {}),
@@ -344,17 +347,41 @@ def resolve_slots(user_slots: dict, layers: list[dict], home: Path) -> tuple[dic
     return slots, warnings
 
 
-def find_extensions(root: Path, home: Path, layers: list[dict], disabled_skills: list[str]) -> dict:
+def shipped_skills(root: Path) -> set[str]:
+    return {p.parent.name for p in (root / "skills").glob("*/SKILL.md")}
+
+
+def layer_skills(root: Path, layers: list[dict]) -> tuple[dict, list[str]]:
+    """Skills the layers declare, by name: the first layer to declare a name wins, and Kyber's own skills win over all."""
+    shipped = shipped_skills(root)
     found: dict = {}
-    skills = root / "skills"
-    if not skills.is_dir():
-        return found
+    warnings: list[str] = []
+    for layer in layers:
+        for entry in layer["skills"]:
+            folder = Path(entry)
+            if (folder / "SKILL.md").is_file():
+                skills = [folder]
+            elif folder.is_dir():
+                skills = sorted(p.parent for p in folder.glob("*/SKILL.md"))
+            else:
+                warnings.append(f"layer {layer['name']!r} skills entry {entry} does not exist")
+                continue
+            for skill in skills:
+                if skill.name in shipped:
+                    warnings.append(f"layer {layer['name']!r} declares {skill.name!r}, which kyber ships; kyber's is used")
+                elif skill.name not in found:
+                    found[skill.name] = {"layer": layer["name"], "path": str(skill / "SKILL.md")}
+    return found, warnings
+
+
+def find_extensions(root: Path, home: Path, layers: list[dict], disabled_skills: list[str], bases: set[str]) -> dict:
+    found: dict = {}
     folders = (
         [(PERSONAL, home / "extensions")]
         + [(layer["name"], Path(layer["extensions"])) for layer in layers]
         + [(BASE, root / "extensions" / BASE)]
     )
-    for base in sorted(p.parent.name for p in skills.glob("*/SKILL.md")):
+    for base in sorted(bases):
         if base in disabled_skills:
             continue
         for layer, folder in folders:
@@ -405,12 +432,14 @@ def resolve(root: Path, home: Path, available: set[str] | None, user: dict | Non
     )
     warnings += role_warnings
     disabled = {"skills": [], "playbooks": [], **config.get("disabled", {})}
-    known_skills = {p.parent.name for p in (root / "skills").glob("*/SKILL.md")}
+    declared, skill_warnings = layer_skills(root, layers)
+    warnings += skill_warnings
+    known_skills = shipped_skills(root) | set(declared)
     known_playbooks = {p.parent.name for p in (root / "skills").glob("*/playbooks/*/PLAYBOOK.md")}
     for kind, known in (("skills", known_skills), ("playbooks", known_playbooks)):
         for name in disabled[kind]:
             if name not in known:
-                warnings.append(f"disabled.{kind} names {name!r}, which kyber does not ship")
+                warnings.append(f"disabled.{kind} names {name!r}, which neither kyber nor a layer has")
     slots, slot_warnings = resolve_slots(user.get("slots", {}), layers, home)
     warnings += slot_warnings
     checkins = config.get("checkins", "moderate")
@@ -423,7 +452,8 @@ def resolve(root: Path, home: Path, available: set[str] | None, user: dict | Non
         "role_sources": sources,
         "handle": config.get("handle"),
         "layers": [{k: layer[k] for k in ("name", "path", "kyber", "records")} for layer in layers],
-        "extensions": find_extensions(root, home, layers, disabled["skills"]),
+        "skills": {name: skill for name, skill in declared.items() if name not in disabled["skills"]},
+        "extensions": find_extensions(root, home, layers, disabled["skills"], known_skills),
         "slots": slots,
         "pr": {"draft": bool(config.get("pr", {}).get("draft"))},
         "git": {"baseBranch": config.get("git", {}).get("baseBranch")},
@@ -461,6 +491,11 @@ def render_text(run: dict) -> str:
             continue
         parts = [f"{key}={fill[key]}" for key in ("skill", "when", "pattern", "rule") if fill.get(key)]
         lines.append(f"{slot}: {'; '.join(parts)} ({fill['source']})")
+    lines.append("# layer skills: available like kyber's own skills, loaded from the path")
+    for name, skill in run["skills"].items():
+        lines.append(f"{name}: {skill['path']} ({skill['layer']})")
+    if not run["skills"]:
+        lines.append("none")
     lines.append("# extensions: load the path in place of the base skill")
     for base, ext in run["extensions"].items():
         lines.append(f"{base}: {ext['path']} ({ext['layer']})")
