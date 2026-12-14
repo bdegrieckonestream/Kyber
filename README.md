@@ -4,7 +4,7 @@ kyber is a Cursor plugin that gives agent work one front door. Type `/kyber <tas
 
 ## Status
 
-Version `0.2.0` added pstack, vendored verbatim from `cursor/plugins@69cc683`: the `poteto-mode` router with its 22 playbooks under `skills/poteto-mode/playbooks/`, and the 39 skills they use. Version `0.3.0` added Matt Pocock's skills, vendored verbatim, and the team extension skills on top of them. Version `0.4.0` added the `/kyber` router (`skills/kyber/`) and `/kyber setup`. Version `0.5.0` added run records and feedback capture. Version `0.6.0` makes the base generic: layers, slots, `pr.draft` and `git.baseBranch`, and records in `~/.kyber/records/`; the team and personal content moved out. Version `0.7.0` adds the day-one playbooks. Version `0.8.0` adds the build playbook. The retro arrives in a later phase; see `CHANGELOG.md`.
+Version `0.2.0` added pstack, vendored verbatim from `cursor/plugins@69cc683`: the `poteto-mode` router with its 22 playbooks under `skills/poteto-mode/playbooks/`, and the 39 skills they use. Version `0.3.0` added Matt Pocock's skills, vendored verbatim, and the team extension skills on top of them. Version `0.4.0` added the `/kyber` router (`skills/kyber/`) and `/kyber setup`. Version `0.5.0` added run records and feedback capture. Version `0.6.0` makes the base generic: layers, slots, `pr.draft` and `git.baseBranch`, and records in `~/.kyber/records/`; the team and personal content moved out. Version `0.7.0` lets layers declare skills. Version `0.8.0` adds the one-step install and `/kyber setup update`. Version `0.9.0` adds the day-one playbooks. Version `0.10.0` adds the build playbook. Version `0.11.0` adds `/kyber-help`. The retro arrives in a later phase; see `CHANGELOG.md`.
 
 ## The router
 
@@ -13,6 +13,8 @@ Version `0.2.0` added pstack, vendored verbatim from `cursor/plugins@69cc683`: t
 `/kyber setup` detects the model slugs the session can use, validates the merged config, asks for the check-in level, budget, handle, team layers and records folder in one form, and writes only the keys that differ from the defaults to `~/.kyber/config.json`.
 
 `rules/kyber-start.mdc` is an always-applied rule that tells agents to start tasks with `/kyber`.
+
+`/kyber-help` answers "what should I do next?" without starting the work. `skills/kyber-help/scripts/kyber_state.py` reads the repo (branch, the newest docs folders with their specs and ticket graph, unfinished Kyber runs) and names a stage on the path from idea to merged; the skill maps that stage to the next prompt and hands it back. It reads dated `docs/worklog/` sessions, `docs/specs/` (the `docs-layout` fallback), and any folder a `docs-layout` fill names (`--docs`). It also routes "which skill fits?" questions, including skills a layer adds, and skips anything disabled in the config.
 
 Vendored text still names playbooks by their upstream path, `playbooks/<name>.md`. The router maps that to `playbooks/<name>/PLAYBOOK.md`, so the vendored files stay as upstream wrote them. The one exception is `babysit`, whose file-relative `../references/` link became `../../references/` when the playbook moved into its folder.
 
@@ -190,5 +192,5 @@ python scripts/check_versions.py --base origin/main   # after committing
 
 kyber vendors MIT-licensed work. The notices are in `licenses/`:
 
-- `licenses/pstack-MIT.txt`: pstack, Copyright (c) 2026 Lauren Tan
-- `licenses/mattpocock-MIT.txt`: Matt Pocock's skills, Copyright (c) 2026 Matt Pocock. Identical to the `LICENSE` of `mattpocock/skills` at the pinned commit; it covers `codebase-design`, `code-review`, `domain-modeling`, `grilling`, `grill-with-docs`, `implement`, `implement-spec`, `improve-codebase-architecture`, `pr`, `tdd`, `to-spec` and `to-tickets`
+- `licenses/pstack-MIT.txt`: pstack, Copyright (c) 2026 Lauren Tan. `kyber-help` is adapted from pstack's `poteto-help`
+- `licenses/mattpocock-MIT.txt`: Matt Pocock's skills, Copyright (c) 2026 Matt Pocock. Identical to the `LICENSE` of `mattpocock/skills` at the pinned commit; it covers `codebase-design`, `code-review`, `domain-modeling`, `grilling`, `grill-with-docs`, `implement`, `implement-spec`, `improve-codebase-architecture`, `pr`, `tdd`, `to-spec` and `to-tickets`, plus the flow map `kyber-help` adapts from `ask-matt`

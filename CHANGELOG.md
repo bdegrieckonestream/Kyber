@@ -2,6 +2,10 @@
 
 One section per plugin release, one line per item bump. Plugin versions follow SemVer: major for a router or `config/schema.json` `schemaVersion` change, minor for a new or changed playbook or a new skill, patch for small skill fixes.
 
+## 0.11.0
+
+- skill `kyber-help` v1: added. `/kyber-help` says what to do next from the repo's state and picks the playbook, skill or principle for a situation, handing back one prompt; adapted from pstack's `poteto-help` (`cursor/plugins@69cc683`) and the flow in Matt Pocock's `ask-matt` (`mattpocock/skills@26fa27a`). `scripts/kyber_state.py` (standard library) reads git, dated `docs/worklog/` sessions, `docs/specs/` and any `--docs` folder from a `docs-layout` fill, splits the newest ticket graph into frontier, skipped and blocked tickets, and lists unfinished runs. It reads layers and slots from the run block: `to-spec` and grills follow `docs-layout`, `to-tickets` follows `ticket-batch`, ticket status comes through `ticket-tracker`, and skills a layer adds are routed by their description.
+
 ## 0.10.0
 
 The build playbook (phase 8, ADR-0005). One playbook builds a spec's tickets, or a queue of separate changes, on Matt's `implement-spec`, through the base settings and slots only ([ADR-0006](docs/adr/0006-generic-base-with-team-and-personal-layers.md)).
