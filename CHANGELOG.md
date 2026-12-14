@@ -2,6 +2,75 @@
 
 One section per plugin release, one line per item bump. Plugin versions follow SemVer: major for a router or `config/schema.json` `schemaVersion` change, minor for a new or changed playbook or a new skill, patch for small skill fixes.
 
+## 0.2.0
+
+- Vendor pstack verbatim from `cursor/plugins@69cc683`: the `poteto-mode` router with all 22 playbooks, and the skills the playbooks and router use. Text is unchanged apart from the added frontmatter `metadata` (and `name`/`description` on playbooks, which have none upstream). Upstream flat `playbooks/<name>.md` files move to `playbooks/<name>/PLAYBOOK.md`.
+- `scripts/check_versions.py`: a playbook whose body changed but whose `description` did not needs `description still accurate` in its CHANGELOG line. Changes that move `upstream-commit` (upstream re-syncs) are exempt.
+- `config/defaults.json`: `disabled.playbooks` lists `autopilot-stack` and `autopilot-full`; `disabled.skills` lists `typescript-best-practices`.
+- Not vendored: pstack `tdd` (Kyber ships Matt Pocock's `tdd`), `setup-pstack` and the verification-skill generators it offers (Kyber's `config/defaults.json` holds the model roles), and the `poteto-agent` subagent definition.
+- skill `poteto-mode` v1: added (router).
+- playbook `authoring-a-skill` v1: added.
+- playbook `autonomous-run` v1: added.
+- playbook `autopilot-full` v1: added.
+- playbook `autopilot-stack` v1: added.
+- playbook `babysit` v1: added.
+- playbook `bug-fix` v1: added.
+- playbook `eval` v1: added.
+- playbook `feature` v1: added.
+- playbook `hillclimb` v1: added.
+- playbook `investigation` v1: added.
+- playbook `multi-phase-plan` v1: added.
+- playbook `opening-a-pr` v1: added.
+- playbook `pause-safely` v1: added.
+- playbook `perf-issue` v1: added.
+- playbook `prototype` v1: added.
+- playbook `refactoring` v1: added.
+- playbook `runtime-forensics` v1: added.
+- playbook `session-pickup` v1: added.
+- playbook `shipping` v1: added.
+- playbook `trace-forensics` v1: added.
+- playbook `visual-parity` v1: added.
+- playbook `worktree-cleanup` v1: added.
+- skill `architect` v1: added.
+- skill `arena` v1: added.
+- skill `benchmark-checklist` v1: added.
+- skill `bro` v1: added.
+- skill `figure-it-out` v1: added.
+- skill `in-your-own-words` v1: added.
+- skill `interrogate` v1: added.
+- skill `ketchup` v1: added.
+- skill `no-comments` v1: added.
+- skill `principle-attack-the-premise` v1: added.
+- skill `principle-boundary-discipline` v1: added.
+- skill `principle-build-the-lever` v1: added.
+- skill `principle-encode-lessons-in-structure` v1: added.
+- skill `principle-exhaust-the-design-space` v1: added.
+- skill `principle-experience-first` v1: added.
+- skill `principle-explain-the-number` v1: added.
+- skill `principle-fix-root-causes` v1: added.
+- skill `principle-foundational-thinking` v1: added.
+- skill `principle-guard-the-context-window` v1: added.
+- skill `principle-laziness-protocol` v1: added.
+- skill `principle-make-operations-idempotent` v1: added.
+- skill `principle-migrate-callers-then-delete-legacy-apis` v1: added.
+- skill `principle-minimize-reader-load` v1: added.
+- skill `principle-model-the-domain` v1: added.
+- skill `principle-never-block-on-the-human` v1: added.
+- skill `principle-outcome-oriented-execution` v1: added.
+- skill `principle-prove-it-works` v1: added.
+- skill `principle-redesign-from-first-principles` v1: added.
+- skill `principle-separate-before-serializing-shared-state` v1: added.
+- skill `principle-sequence-verifiable-units` v1: added.
+- skill `principle-subtract-before-you-add` v1: added.
+- skill `principle-test-behavior-not-implementation` v1: added.
+- skill `principle-type-system-discipline` v1: added.
+- skill `show-me-your-work` v1: added.
+- skill `swarm` v1: added.
+- skill `technical-writing` v1: added.
+- skill `typescript-best-practices` v1: added.
+- skill `unslop` v1: added.
+- skill `why` v1: added.
+
 ## 0.1.2
 
 - Design docs: the phase-plan grill worklog (`docs/worklog/2026-12-11-kyber-phase-plan/`), ADR-0001 to ADR-0005 (Proposed) in `docs/adr/`, and the domain glossary in `AGENTS.md`. No skills or playbooks yet.

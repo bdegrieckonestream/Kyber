@@ -82,6 +82,17 @@ def parse_frontmatter(text: str) -> dict:
     return data
 
 
+def body(text: str) -> str:
+    """The Markdown after the frontmatter, or the whole text when there is none."""
+    lines = text.lstrip("\ufeff").splitlines(keepends=True)
+    if not lines or lines[0].strip() != "---":
+        return "".join(lines)
+    for i, line in enumerate(lines[1:], start=1):
+        if line.strip() == "---":
+            return "".join(lines[i + 1 :])
+    return ""
+
+
 def kyber_version(frontmatter: dict) -> int | None:
     """The item's kyber-version as an int, or None when missing or malformed."""
     metadata = frontmatter.get("metadata")

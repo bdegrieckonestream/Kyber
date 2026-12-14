@@ -18,6 +18,9 @@ Compares HEAD with its merge base against --base (design section 8):
 3. `CHANGELOG.md` has a `## <new version>` section with one line per changed
    item, e.g. "- playbook `feature` v1 → v2: ...", "- skill `foo` v1: added",
    "- skill `bar` removed".
+4. A changed playbook whose body changed but whose `description` did not has
+   "description still accurate" in its CHANGELOG line. Upstream re-syncs
+   (a changed `metadata.upstream-commit`) are exempt.
 """
 
 from __future__ import annotations
@@ -30,7 +33,16 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from kyber_items import PLAYBOOK, SKILL, FrontmatterError, ItemRef, item_for_path, kyber_version, parse_frontmatter
+from kyber_items import (
+    PLAYBOOK,
+    SKILL,
+    FrontmatterError,
+    ItemRef,
+    body,
+    item_for_path,
+    kyber_version,
+    parse_frontmatter,
+)
 
 PLUGIN_JSON = ".cursor-plugin/plugin.json"
 CHANGELOG = "CHANGELOG.md"
@@ -39,6 +51,7 @@ SCHEMA = "config/schema.json"
 PATCH, MINOR, MAJOR = 1, 2, 3
 LEVEL_NAMES = {0: "none", PATCH: "patch", MINOR: "minor", MAJOR: "major"}
 SEMVER = re.compile(r"(\d+)\.(\d+)\.(\d+)")
+DESCRIPTION_OK = re.compile(r"description still accurate", re.I)
 
 
 class Git:
@@ -75,6 +88,7 @@ class Report:
     errors: list[str] = field(default_factory=list)
     requirements: list[Requirement] = field(default_factory=list)
     changelog_lines: list[tuple[ItemRef, str | None]] = field(default_factory=list)
+    stale_descriptions: list[ItemRef] = field(default_factory=list)
 
     def need(self, level: int, reason: str) -> None:
         self.requirements.append(Requirement(level, reason))
@@ -130,6 +144,25 @@ def item_version(git: Git, rev: str, item: ItemRef) -> tuple[int | None, str | N
         return None, f"{item.entry} at {rev[:12]}: {exc}"
 
 
+def description_may_be_stale(git: Git, base: str, head: str, item: ItemRef) -> bool:
+    """True when a playbook's body changed but its description did not, outside an upstream re-sync."""
+    old_text, new_text = git.show(base, item.entry), git.show(head, item.entry)
+    if old_text is None or new_text is None or body(old_text) == body(new_text):
+        return False
+    try:
+        old, new = parse_frontmatter(old_text), parse_frontmatter(new_text)
+    except FrontmatterError:
+        return False
+    if old.get("description") != new.get("description"):
+        return False
+    return upstream_commit(old) == upstream_commit(new)
+
+
+def upstream_commit(frontmatter: dict) -> object:
+    metadata = frontmatter.get("metadata")
+    return metadata.get("upstream-commit") if isinstance(metadata, dict) else None
+
+
 def changelog_section(text: str, version: str) -> str | None:
     match = re.search(rf"^## {re.escape(version)}[ \t]*$(.*?)(?=^## |\Z)", text, re.M | re.S)
     return match.group(1) if match else None
@@ -182,6 +215,8 @@ def check_items(git: Git, base: str, head: str, paths: list[str], report: Report
             )
         report.need(level, f"{why}: {item} v{base_v} → v{head_v}")
         report.changelog_lines.append((item, f"v{head_v}"))
+        if item.kind == PLAYBOOK and description_may_be_stale(git, base, head, item):
+            report.stale_descriptions.append(item)
 
 
 def check(repo: Path, base_ref: str) -> Report:
@@ -248,6 +283,13 @@ def check(repo: Path, base_ref: str) -> Report:
                 want = f"{prefix} ... {version}: <what changed>"
             if not ok:
                 report.errors.append(f"{CHANGELOG} section {head_version} needs a line like '{want}'")
+        for item in report.stale_descriptions:
+            prefix = f"- {item.kind} `{item.name}`"
+            if not any(line.startswith(prefix) and DESCRIPTION_OK.search(line) for line in lines):
+                report.errors.append(
+                    f"{item} body changed but its frontmatter description did not; update the description "
+                    f"in {item.entry}, or add 'description still accurate' to its {CHANGELOG} line"
+                )
 
     print(
         f"check_versions: {len(changed)} changed file(s), plugin {base_version} → {head_version}, "

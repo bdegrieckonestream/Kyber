@@ -1,0 +1,1 @@
+playbook `demo-feature` body changed but its frontmatter description did not

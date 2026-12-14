@@ -2,7 +2,7 @@
 
 ## 0.4.0
 
-- playbook `demo-feature` v1 → v2: trace callers too.
+- playbook `demo-feature` v1 → v2: trace callers too; description still accurate.
 
 ## 0.3.0
 

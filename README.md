@@ -4,7 +4,7 @@ kyber is a Cursor plugin that gives agent work one front door. Type `/kyber <tas
 
 ## Status
 
-Version `0.1.1` is the scaffold plus the CI gates: a loadable plugin with no skills, playbooks or agents yet. They arrive in later phases; see `CHANGELOG.md`.
+Version `0.2.0` adds pstack, vendored verbatim from `cursor/plugins@69cc683`: the `poteto-mode` router with its 22 playbooks under `skills/poteto-mode/playbooks/`, and the 39 skills they use. The `/kyber` router, feedback capture and Matt Pocock's skills arrive in later phases; see `CHANGELOG.md`.
 
 ## Install locally
 
@@ -47,7 +47,7 @@ A `schemaVersion` change is a plugin major version bump.
 | Script | Fails when |
 | --- | --- |
 | `scripts/check_items.py` | A `SKILL.md` or `PLAYBOOK.md` lacks frontmatter `name` (equal to its folder), `description`, or `metadata` with a quoted `kyber-version`, a known `origin`, and, unless `origin: personal`, `upstream-repo`, `upstream-path` and a full `upstream-commit` SHA. Also fails on flat `playbooks/<name>.md` files |
-| `scripts/check_versions.py` (pull requests) | A changed item keeps its `kyber-version`; `plugin.json` is not bumped by the required level; `CHANGELOG.md` has no section for the new version or no line per changed item |
+| `scripts/check_versions.py` (pull requests) | A changed item keeps its `kyber-version`; `plugin.json` is not bumped by the required level; `CHANGELOG.md` has no section for the new version or no line per changed item; a playbook's body changed but its `description` did not, and its CHANGELOG line doesn't say `description still accurate` (upstream re-syncs, which change `upstream-commit`, are exempt) |
 | `scripts/check_playbooks.py` | A playbook or its `local-addendum.md` hands skill selection to a person ("ask the user which skill", "let the user choose", "offer the options"), or uses a checkpoint tag other than `[checkpoint: requirements|design|spec|build|verify|pr]` |
 
 Every pull request bumps `plugin.json` and adds a `CHANGELOG.md` section. The required level is the highest of: major for a change under the router skill (the skill folder holding `playbooks/`) or a `schemaVersion` change; minor for an added, removed or changed playbook, an added or removed skill, or another schema change; patch for a changed skill or any other file. Below `1.0.0`, a minor bump satisfies a major requirement. A changelog line names the item and its new version, for example:
