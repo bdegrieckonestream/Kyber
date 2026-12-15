@@ -159,11 +159,97 @@ What works when local imports are off:
 - Ask a team admin to turn on **Allow Local Plugin Imports**, then reload the window. Nothing in the clone changes.
 - Ask a team admin to add this repo to your team's marketplace (Dashboard > Plugins & MCPs); it then installs from **Customize** like any other plugin.
 
-Kyber doesn't support loading single skills out of `~/.cursor/skills` or `~/.claude/skills`. Its skills read each other and `config/`, `PRINCIPLES.md` and `extensions/` by their place in the plugin folder, and its rules only load with the plugin.
+If your team blocks plugin imports altogether, install the skills directly instead (next section).
+
+### With plugins off: install the skills directly
+
+When a team admin blocks plugin imports (GitHub imports and local plugins both), Cursor can still load Kyber as plain user skills. Cursor reads `~/.cursor/skills/<name>/SKILL.md` on its own, in every project, with no plugin and no admin switch involved. `scripts/install-skills.ps1` (Windows) and `scripts/install-skills.sh` (macOS, Linux) set that up:
+
+- They keep one full clone of Kyber, in `~/.kyber/kyber` (or the clone you run the script from), and copy each `skills/<name>/` folder into `~/.cursor/skills`. They copy rather than link, because links are unreliable on Windows (they need extra rights) and Cursor's own plugin loader skips some.
+- Kyber's skills read `config/`, `PRINCIPLES.md`, `extensions/` and `feedback/` through the plugin root, which was two folders above the skill. A copied skill has no such parent, so the script writes the clone's path into `.plugin-root` next to the `kyber` and `kyber-help` skills, and the router and its scripts follow it. The skills themselves are the same files as in the plugin.
+- Each copied folder gets a `.kyber-managed` file. A folder in `~/.cursor/skills` without it is yours: the script skips it with a warning and never overwrites it (`-Force` or `KYBER_FORCE=1` replaces it). Folders Kyber no longer ships are removed.
+- Rerunning the script pulls the clone and copies again, and so does `/kyber setup update`. To pull by hand, run `git pull --ff-only` in the clone and then the script with `-NoPull` (`--no-pull` on macOS and Linux).
+
+Windows (PowerShell). Install `git` and sign in to GitHub with `gh auth login` (or let Git Credential Manager prompt), and have `python3` on your path:
+
+```powershell
+& ([scriptblock]::Create((gh api repos/bdegrieckonestream/kyber/contents/scripts/install-skills.ps1 -H "Accept: application/vnd.github.raw" | Out-String)))
+```
+
+Without `gh`, or to run the script from a file:
+
+```powershell
+git clone https://github.com/bdegrieckonestream/kyber.git "$env:USERPROFILE\.kyber\kyber"
+powershell -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\.kyber\kyber\scripts\install-skills.ps1"
+```
+
+macOS or Linux:
+
+```bash
+gh api repos/bdegrieckonestream/kyber/contents/scripts/install-skills.sh -H "Accept: application/vnd.github.raw" | bash
+```
+
+Then restart Cursor (or run **Developer: Reload Window**) and run `/kyber setup`. Kyber's skills appear in **Customize > Skills** and the `/` menu as user skills, not as a plugin. If you already cloned Kyber into `plugins/local/kyber`, delete that folder, because Cursor would load both copies if local plugins ever get enabled. The script warns about it and about a pstack plugin.
+
+Cursor documents rules in two places only, a repo's `.cursor/rules` and the user rules in **Customize > Rules** (not files in your home folder), so the always-on rule that starts tasks through `/kyber` isn't installed for you. Without it, type `/kyber` to start a task. To add it to one repo, run the script with `-RuleRepo C:\path\to\repo` (`--rule-repo DIR` on macOS and Linux); or paste its one sentence, from `rules/kyber-start.mdc`, into **Customize > Rules** as a user rule.
+
+Limits of this route: copied skills are yours alone, not the team's, and Cloud Agents don't see `~/.cursor/skills` unless **Sync Skills for Cloud Agents** is on and your admin allows it. `KYBER_CLONE`, `KYBER_SKILLS_DIR`, `KYBER_REPO`, `KYBER_REPO_URL` and `KYBER_HOME` change where things go; the comments at the top of each script list them. The plugin route above is unchanged, and both can't be on at once.
+
+If `/kyber` doesn't show up after the install, check in this order:
+
+1. **Fresh start.** Cursor lists skills when a chat starts. Fully quit it (**File > Exit**, not just closing the window), reopen it, start a **new** chat, and type `/kyber`. A chat that was open before the install never sees the skills; **Developer: Reload Window** helps only when `/` stays empty.
+2. **Is it discovered?** Open **Customize > Skills** and look under **User** for `kyber` and the other copied skills. Missing there means a discovery problem (steps 3 to 5); present there but not in the `/` menu means a chat that predates the skills (step 1). A yellow warning icon only flags a limit and doesn't unload the skill.
+3. **Is it where Cursor looks?** Run the script's check, which reads every copy the way Cursor's docs say it does and prints the folder:
+
+   ```powershell
+   git -C "$env:USERPROFILE\.kyber\kyber" pull --ff-only
+   powershell -NoProfile -ExecutionPolicy Bypass -File "$env:USERPROFILE\.kyber\kyber\scripts\install-skills.ps1" -Check
+   ```
+
+   The folder must be `%USERPROFILE%\.cursor\skills` with one folder per skill, each holding `SKILL.md`. On macOS and Linux, `bash scripts/install-skills.sh --check`.
+4. **Which window?** Cursor reads user skills from the machine the agent runs on. A window on a WSL folder, a Remote SSH window and Cloud Agents all read their own home folder, not `C:\Users\<you>\.cursor\skills`. Run the script inside WSL (or the remote machine) as well, or put the skills in the repo's `.cursor/skills`.
+5. **Settings.** **Settings > Rules, Skills, Subagents > Include third-party Plugins, Skills, and other configs** turns off Cursor's reads of the Claude and Codex folders (`~/.claude/skills`, `~/.codex/skills`), and Cursor staff have said it covers `.agents` too; it doesn't affect `~/.cursor/skills`. Cursor documents no admin switch for personal skills (Allow Local Plugin Imports is a plugin setting), but a managed policy file such as `.cursor/mdm.json` could apply one; the Output panel's Cursor channel may show it.
+6. **Another folder.** `~/.agents/skills` is also a user folder Cursor reads. To test it, set `KYBER_SKILLS_DIR` to it, rerun the script, and delete the copies in `~/.cursor/skills` (Cursor lists a skill found in two folders twice). If the toggle in step 5 is off, this folder may be skipped too.
+
+### Cloud Agents with synced skills
+
+**Settings > Skills > Sync** copies your user skills to Cloud Agents. Two things don't come along: your plugin clone, and your `~/.kyber/config.json`. Kyber covers both, and a cloud run is never blocked for lack of either.
+
+**The plugin root.** The copies of `kyber` and `kyber-help` carry a `.plugin-root` file naming a folder on your machine (`C:\Users\you\.kyber\kyber`), which the VM doesn't have. On a cloud VM Kyber finds its root again with no action from you:
+
+1. `KYBER_CLONE`, when you set it to a Kyber checkout;
+2. a Kyber checkout in the workspace (the folder you're working in or a parent of it, else a repo under `/agent/repos`);
+3. `~/.kyber/kyber` on the VM, when it's already there;
+4. otherwise `git clone --depth 1 https://github.com/bdegrieckonestream/Kyber.git ~/.kyber/kyber` (plain `git`, then `gh`, then a `GH_TOKEN` or `GITHUB_TOKEN` in the environment; the repo is private, so the VM's GitHub access must reach it).
+
+When all of that fails, the script stops with a message naming those options. `python3 skills/kyber/scripts/kyber_config.py where` prints the root it chose, whether the run is on a cloud VM (a `CLOUD_AGENT_*` variable, or `/agent/repos`; `KYBER_CLOUD=1` or `0` forces it), and the config files in force.
+
+**Your setup.** Config files are read in this order, and later ones win key by key:
+
+1. `~/.kyber/config.json`, when the machine has one (a local run reads this, plus a repo's `.kyber/config.json` when its repo has one, and nothing else);
+2. your **config repo**: `config.json` at the root of a private repo, cloned to `~/.kyber/config-repo` on a cloud VM (or anywhere `KYBER_CONFIG_REPO` is set). It's named by the `KYBER_CONFIG_REPO` secret or environment variable (`owner/name`, a URL), else by a `.config-repo` file in the synced `kyber` skill, else it is `<your GitHub login>/kyber-config`;
+3. the workspace repo's `.kyber/config.json`, committed with the code.
+
+A config repo or repo file that can't be read, or that breaks the schema, is skipped with a warning, never a stop. When none of the three exists on a cloud VM, Kyber says so once and runs `/kyber setup` in that session, then writes your answers to `.kyber/config.json` in the repo, so you answer once.
+
+**Publish your local setup.** After `/kyber setup`, it offers to export. By hand:
+
+```bash
+# commit your settings to one repo
+python3 ~/.kyber/kyber/skills/kyber/scripts/kyber_config.py export --repo-dir <repo folder>
+# or keep them in your private config repo: commits locally; add --create to make the repo, --push to push
+python3 ~/.kyber/kyber/skills/kyber/scripts/kyber_config.py export --config-repo <you>/kyber-config --create --push
+```
+
+Nothing leaves your machine without `--push`.
+
+**Models differ in the cloud.** A role can list fallbacks, `{"prefer": ["claude-sonnet-5-5-high", "auto"]}` (`/kyber setup` offers a second choice per role): the first model the session offers is used. When none is offered, the role runs on the parent chat model and the run says so. A model that's missing never blocks a run.
+
+To pick this up, rerun `install-skills`, sync the skills again, and start a new cloud chat: the sync copies the skill folders, scripts included, so a VM keeps running the old scripts until you do. Rerunning `install-skills` keeps the `.config-repo` file.
 
 ## Configuration
 
-`config/defaults.json` ships the defaults. `config/schema.json` describes the shape. Per-user overrides live outside the repo in `~/.kyber/config.json` (or `$KYBER_HOME/config.json`) and merge over the defaults: objects key by key, while lists and values replace. `/kyber setup` writes that file; `python3 skills/kyber/scripts/kyber_config.py resolve` prints what a run will use.
+`config/defaults.json` ships the defaults. `config/schema.json` describes the shape. Per-user overrides live outside the repo in `~/.kyber/config.json` (or `$KYBER_HOME/config.json`; on Cloud Agents also your config repo and the repo's `.kyber/config.json`, see above) and merge over the defaults: objects key by key, while lists and values replace. `/kyber setup` writes that file; `python3 skills/kyber/scripts/kyber_config.py resolve` prints what a run will use.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -176,7 +262,7 @@ Kyber doesn't support loading single skills out of `~/.cursor/skills` or `~/.cla
 | `pr.draft` | off | Open PRs as drafts and leave them draft |
 | `git.baseBranch` | unset (the repo's default branch) | Branch runs start from and PRs target |
 | `models.budget` | `large` | Reasoning budget: `large` (xhigh), `medium` (high), `small` (medium). Lowers each default role's effort by 0, 1 or 2 steps; roles you set yourself are used as written |
-| `models.roles` | pstack's role defaults | Model per role. `inherit-parent` or `auto` runs the role on the parent chat model |
+| `models.roles` | pstack's role defaults | Model per role: a slug, or `{"prefer": [slug, ...]}` for ordered fallbacks (the first the session offers wins; none means `inherit-parent`, with a warning). `inherit-parent` or `auto` runs the role on the parent chat model. Panel roles take a list of these |
 | `models.blocked` | empty | Glob patterns removed from every role. A role left empty runs on the parent model |
 
 A `schemaVersion` change is a plugin major version bump.
@@ -187,7 +273,7 @@ A `schemaVersion` change is a plugin major version bump.
 
 | Script | Fails when |
 | --- | --- |
-| `scripts/check_items.py` | A `SKILL.md`, `PLAYBOOK.md` or extension `SKILL.md` lacks frontmatter `name` (equal to its folder), `description`, or `metadata` with a quoted `kyber-version`, a known `origin` (`pstack`, `matt` or `kyber`; kyber's metadata keys must be strings; other upstream keys are left as written), and, unless `origin` is `kyber`, `upstream-repo`, `upstream-path` and a full `upstream-commit` SHA. An extension must live in `extensions/base/`, with `metadata.extends` equal to its folder, naming a skill in `skills/`, and `origin: kyber`. A `metadata.deprecated` tag must read `"YYYY-MM-DD: <reason>"`. Also fails on flat `playbooks/<name>.md` files, and on a playbook name used by two routers |
+| `scripts/check_items.py` | A `SKILL.md`, `PLAYBOOK.md` or extension `SKILL.md` lacks frontmatter `name` (equal to its folder), `description`, or `metadata` with a quoted `kyber-version`, a known `origin` (`pstack`, `matt` or `kyber`; kyber's metadata keys must be strings; other upstream keys are left as written), and, unless `origin` is `kyber`, `upstream-repo`, `upstream-path` and a full `upstream-commit` SHA. An extension must live in `extensions/base/`, with `metadata.extends` equal to its folder, naming a skill in `skills/`, and `origin: kyber`. A `metadata.deprecated` tag must read `"YYYY-MM-DD: <reason>"`. A skill breaks Cursor's limits: a `name` over 64 characters, a `description` over 1024, or a body over 4,500 estimated tokens (4 characters each; Cursor's Customize > Skills shows a "Too long" badge at about 5,000). Also fails on flat `playbooks/<name>.md` files, and on a playbook name used by two routers |
 | `scripts/check_versions.py` (pull requests) | A changed item keeps its `kyber-version`; `plugin.json` is not bumped by the required level; `CHANGELOG.md` has no section for the new version or no line per changed item; a playbook's body changed but its `description` did not, and its CHANGELOG line doesn't say `description still accurate` (upstream re-syncs, which change `upstream-commit`, are exempt) |
 | `scripts/check_records.py` | A `feedback/` entry breaks the format in `feedback/README.md` (name, frontmatter, the fields its category needs, sections, a `principle` listed in `PRINCIPLES.md`), a `usage/` file breaks the table in `usage/README.md`, or (with `--base`, on pull requests) a usage file lost or changed lines it had at the base |
 | `scripts/check_playbooks.py` | A playbook or its `local-addendum.md` hands skill selection to a person ("ask the user which skill", "let the user choose", "offer the options"), or uses a checkpoint tag other than `[checkpoint: requirements|design|spec|build|verify|pr]` |

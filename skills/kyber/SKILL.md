@@ -2,19 +2,19 @@
 name: kyber
 description: "Kyber's front door. Routes a task to a playbook, resolves Kyber's config (check-in level, disabled items, model roles, team layers, slots, extension skills), runs the steps, proves the result, and records the run (step timing, usage line, feedback). Use for /kyber, /kyber <task>, /kyber setup, /kyber setup update, /kyber feedback <note>, /kyber retro, or starting any task in a repo that uses Kyber."
 metadata:
-  kyber-version: "8"
+  kyber-version: "11"
   origin: kyber
 ---
 
 # Kyber
 
-`/kyber setup` runs **Setup** below, and `/kyber setup update` (or `/kyber update`) runs its **Update** action. `/kyber feedback <note>` runs **Feedback**. `/kyber retro` is a task routed straight to the `retro` playbook, `<kyber>/playbooks/retro/PLAYBOOK.md`. Anything else is a task: run **Run**.
+`/kyber setup` and `/kyber setup update` (or `/kyber update`) follow `<kyber>/references/setup.md`: read it first. `/kyber feedback <note>` runs **Feedback** below. `/kyber retro` is a task routed straight to the `retro` playbook, `<kyber>/playbooks/retro/PLAYBOOK.md`. Anything else is a task: run **Run**.
 
-This file's folder is `<kyber>`: put its absolute path wherever this file says `<kyber>`. The plugin root is `<kyber>/../..`.
+This file's folder is `<kyber>`: put its absolute path wherever this file says `<kyber>`. The plugin root, written `<root>` below, is `<kyber>/../..`; when `<kyber>/.plugin-root` exists (the skills were copied into `~/.cursor/skills` by `scripts/install-skills`, with no plugin), `<root>` is the folder that file names, a full clone of Kyber. On a Cursor Cloud Agent VM, where Settings > Skills > Sync copied the skills, that file names a folder on the person's own machine. Run `python3 <kyber>/scripts/kyber_config.py where` first and read `<root>` from its JSON: it uses a Kyber checkout in the workspace, else `~/.kyber/kyber`, else clones https://github.com/bdegrieckonestream/Kyber.git there, with no action from the user. If it can't (no git or no network), show its message and stop. Every script does the same lookup itself.
 
 ## Run
 
-1. **Resolve config.** List the model slugs your `Task` tool accepts (its `model` parameter) into a temp file, one per line, then run `python3 <kyber>/scripts/kyber_config.py resolve --available <file>`. Leave out `--available` only when you can't list them. Exit 2 means the merged config (`config/defaults.json`, the team layers' config, and `~/.kyber/config.json`) is invalid: show the error, point to `/kyber setup`, and stop. Otherwise keep the printed block; it is the **run block**, and it holds the check-in level, disabled items, settings, records folder, team layers, resolved model roles, slots and extensions for this run. Show its `# warning` lines to the user once.
+1. **Resolve config.** List the model slugs your `Task` tool accepts (its `model` parameter) into a temp file, one per line, then run `python3 <kyber>/scripts/kyber_config.py resolve --available <file>`. Leave out `--available` only when you can't list them. Exit 2 means the merged config (`config/defaults.json`, the team layers' config, and `~/.kyber/config.json`) is invalid: show the error, point to `/kyber setup`, and stop. Otherwise keep the printed block; it is the **run block**, and it holds the check-in level, disabled items, settings, records folder, team layers, resolved model roles, slots and extensions for this run. Show its `# warning` lines to the user once. On a cloud VM the person's config reaches the run through the repo's `.kyber/config.json` or their config repo, not `~/.kyber`. When the block has the warning `no Kyber config found on this cloud VM`, tell the user that once and run **Cloud Agent VMs** in `<kyber>/references/setup.md` now: ask the setup questions, write the answers to the repo's `.kyber/config.json`, then continue with the new run block. Never continue on defaults without saying so, and never stop the run for the lack of a config. A warning like `using inherit-parent` means a configured model isn't available on this VM; the run goes on with the parent model.
 2. **Personal router rules.** If the run block's extensions list `kyber`, read that file now. Its rules take precedence over this file.
 3. **Load poteto-mode.** Read `<kyber>/../poteto-mode/SKILL.md` in full and follow it. Where it and this file differ, this file wins.
 4. **Route.** Kyber's own playbooks come first (see **Playbooks**); when none fits, pick the playbook per poteto-mode's Playbooks section. A playbook in the run block's disabled playbooks doesn't exist for routing, and neither does a disabled skill. Never ask the user which playbook or skill to use.
@@ -101,6 +101,7 @@ When a filled slot's skill can't be found, say so once and use the fallback.
 
 - The run block's role lines replace `~/.cursor/rules/pstack-models.mdc`. Wherever poteto-mode or a skill (`arena`, `swarm`, `interrogate`) says to read a role's line from that file, read it from the run block. Kyber has no `/setup-pstack`; never suggest it.
 - Kyber ships no `poteto-agent`. Where poteto-mode says `subagent_type: "poteto-agent"`, spawn `generalPurpose` with the role's model from the run block, and omit `model` for `inherit-parent` or `auto`. Routed skills that set their own `subagent_type` keep it.
+- A role in the config is a slug or `{"prefer": [slug, ...]}`: the first slug this session can run is used, and when none can, the run block says `inherit-parent` with a `# warning` line. Show it once; a missing model never stops a run. Cloud models differ from local ones, so `/kyber setup` offers fallbacks (ending in `auto`).
 - The first line of every kickoff is `Read <kyber>/worker.md before anything else.`, with `<kyber>` written out as an absolute path. It replaces poteto-mode's `worker.md` line. Then paste the run block (with its `run:` line), then the goal and the task.
 
 ## Run record
@@ -117,42 +118,8 @@ If a `kyber_run.py` call fails, say so once in your reply and keep working; a br
 
 ## Feedback
 
-A Feedback entry is one observation about a run, from the user or from an agent; `<kyber>/../../feedback/README.md` defines the format, the categories and the catch stages.
+A Feedback entry is one observation about a run, from the user or from an agent; `<root>/feedback/README.md` defines the format, the categories and the catch stages.
 
-**`/kyber feedback <note>`** records the user's note at any time, in or out of a run.
+**`/kyber feedback <note>`** records the user's note at any time, in or out of a run. Read `<kyber>/references/feedback.md` and follow it.
 
-1. Pick the category yourself from the note: `requirement-miss`, `defect`, `slow`, `friction`, `bottleneck`, `clarity`, `principle-drift`. Pick the severity too.
-2. Fill what the category needs from the note and the run: catch stage and earliest possible catch stage for `requirement-miss` and `defect`; for `principle-drift`, the principle's name from `<kyber>/../../PRINCIPLES.md`; cost, measured or suspected cause, fix target and expected savings for `slow` and `bottleneck`. Only when the note leaves a required field truly open, ask for it, all in one form with your recommended answer first.
-3. Search the records folder's `feedback/` for an open entry with the same root cause. If there is one, run `kyber_run.py update <file> --note "<the new evidence>"` instead of writing a new entry.
-4. Otherwise run `python3 <kyber>/scripts/kyber_run.py feedback --author <handle> --category <c> --severity <s> --title "<one line>" --happened "<what happened>" --wanted "<what the user wanted>"`, plus `--run <id>` inside a run (it fills the repo, playbook and item versions), and the category's fields: `--caught-at`, `--earliest-catch`, `--principle`, `--cost`, `--cause measured|suspected`, `--cause-text`, `--fix-target`, `--savings`, `--fix`. The author is the run block's handle; with no handle, use the local part of `git config user.email`, lowercased. Exit 2 lists what the entry is missing; fix and rerun.
-5. Report the file written.
-
-**Agent self-reports.** Write an entry yourself, with `--author agent`, when your own judgment says a step or setup took unusually long for what it was, a step retried or failed repeatedly, or you waited on infrastructure outside Kyber (a sim, an install, a laptop, a tracker's rate limit). There are no time limits; some work legitimately takes hours, so judge against what the step should have cost. Use `bottleneck` for infrastructure outside Kyber and `slow` for Kyber's own process. Take the cost from the run record's step times rather than guessing, write `unmeasured` when you have no number, and mark the cause `suspected` until it's tested. Fold repeats into the existing entry (step 3). Self-reports never stop the run, never trigger a checkpoint, and never ask the user anything; mention them once in your final reply.
-
-## Setup
-
-`/kyber setup` writes `~/.kyber/config.json`. It holds only the keys that differ from `config/defaults.json`, and the router reads it at the start of every run, so nothing else needs regenerating.
-
-1. **Detect models.** List the slugs your `Task` tool's `model` parameter accepts into a temp file. If you can't list any, ask the user to paste the slugs they have. Never write a slug you haven't confirmed. `inherit-parent` and `auto` are always valid.
-2. **Validate what's there.** Run `python3 <kyber>/scripts/kyber_config.py resolve --available <file> --format json`. Exit 2 means `~/.kyber/config.json` breaks the schema: show the errors, and fix or remove those keys with the user's answer in the form below. Note the current `checkins`, `budget`, `handle`, `layers` and `records`, every layer warning, and every `is not an available model` warning.
-3. **Ask once.** One AskQuestion form:
-   - Check-in level: `moderate — stop at requirements, spec and PR` (recommended), `heavy — stop at every checkpoint`, `none — never stop, hard limits still apply`. Mark the current one.
-   - Budget: `large — xhigh reasoning`, `medium — high reasoning`, `small — medium reasoning`. Mark the current one; `large` matches the defaults.
-   - Handle, the author on their feedback entries: offer the GitHub login (`gh api user --jq .login`) and the local part of `git config user.email`, lowercased, plus `none`.
-   - Team layers: offer the current list (recommended when set), `none`, and a free-text answer of comma-separated paths, each a layer folder or a repo with a `kyber/` folder holding `kyber-layer.json` (for example a team skill repo's checkout).
-   - Add a team layer (optional): `No` (recommended), and a free-text answer naming a layer repo as `owner/name` (for example `bdegrieckonestream/Kyber-OneStream`), a clone URL, or a local folder.
-   - Records folder: `~/.kyber/records` (recommended), plus each loaded layer's `records` folder, for a team that keeps its records in its repo.
-   - One question per role that step 2 flagged, offering the detected slugs at `xhigh` or below, `inherit-parent`, and `auto`. A panel role (a list) takes several.
-4. **Add the team layer**, only when the user named one. Run `python3 <kyber>/scripts/kyber_install.py add-layer <answer>`. It clones the repo into `~/.kyber/layers/<name>` (or pulls that clone), runs each `scripts/link_*.py` the layer ships (Kyber-OneStream's `link_onestream_developer.py` points its `onestream-developer` link at the user's checkout), checks the layer loads, and appends it to `layers` in `~/.kyber/config.json`. Exit 2 with a link script's error means it couldn't find the checkout it links: ask for that checkout's path in one form and rerun with `--link <path>`. Any other exit 2: show the error and go on without the layer. On success, use its printed `layers` as the team layers in step 5.
-5. **Write.** Run `python3 <kyber>/scripts/kyber_config.py setup --checkins <level> --budget <size> --handle <handle|none> --layers <paths|none> --records <path|none> --available <file>`, plus `--role '<role>=<slug>[,<slug>...]'` per role answer. Exit 1 lists roles that still have no available model after the budget is applied; ask those in one more form and rerun with `--role`. Nothing is written until every role resolves.
-6. **Report** the file written, its contents, the resolved run block, and the layer added in step 4 with its link script's output.
-
-Setup doesn't migrate old pstack settings, write Cursor rules, or offer to generate verification skills.
-
-### Update
-
-`/kyber setup update` (or `/kyber update`) updates the plugin in place; it asks nothing.
-
-1. Run `python3 <kyber>/scripts/kyber_install.py update`. It runs `git pull --ff-only` in the plugin folder and prints the version and commit before and after.
-2. Exit 2 means the folder isn't a git clone or the pull failed (local edits, a diverged branch, no network or credentials): show the error, and for a folder that isn't a clone, point to the install script (`scripts/install.ps1` or `scripts/install.sh`, per the README). Change nothing yourself.
-3. Report `Kyber <old> → <new>` (or "already up to date at <version>") with the two commits. When the version changed, add the matching `CHANGELOG.md` sections from the plugin folder in one or two lines each, and tell the user to restart Cursor or run **Developer: Reload Window** to load the new files.
+**Agent self-reports.** Write an entry yourself, with `--author agent`, when your own judgment says a step or setup took unusually long for what it was, a step retried or failed repeatedly, or you waited on infrastructure outside Kyber (a sim, an install, a laptop, a tracker's rate limit). There are no time limits; some work legitimately takes hours, so judge against what the step should have cost. Use `bottleneck` for infrastructure outside Kyber and `slow` for Kyber's own process. Take the cost from the run record's step times rather than guessing, write `unmeasured` when you have no number, and mark the cause `suspected` until it's tested. Fold repeats into the existing entry (step 3 in `<kyber>/references/feedback.md`). Self-reports never stop the run, never trigger a checkpoint, and never ask the user anything; mention them once in your final reply.
