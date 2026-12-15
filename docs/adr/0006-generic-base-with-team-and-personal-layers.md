@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed
+Proposed; amended by [ADR-0007](0007-opt-in-fail-closed-drive-to-green.md): the slot list gains `ci-status`, filled by a team layer, with `gh pr checks` as the base fallback.
 
 ## Date
 

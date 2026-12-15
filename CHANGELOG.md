@@ -2,6 +2,12 @@
 
 One section per plugin release, one line per item bump. Plugin versions follow SemVer: major for a router or `config/schema.json` `schemaVersion` change, minor for a new or changed playbook or a new skill, patch for small skill fixes.
 
+## 0.14.1
+
+Requirements for three ideas from the ADLC comparison, as docs. No skills, playbooks, scripts or config changed.
+
+- Design docs: the ADLC requirements worklog (`docs/worklog/2026-12-15-adlc-requirements/`: grill, requirements, index), ADR-0007 (opt-in, fail-closed `drive-to-green`; a `ci-status` slot; amends ADR-0006's slot list) and ADR-0008 (setup reports post-PR tool readiness and never stores secrets), both Proposed. `AGENTS.md` glossary adds Drive-to-green, Post-PR tools and Design signal.
+
 ## 0.14.0
 
 Kyber works from skills synced to a Cursor Cloud Agent VM (Settings > Skills > Sync), and a person's setup is honored there. The synced `.plugin-root` names a folder on the person's machine and the VM has no `~/.kyber`, so `/kyber` couldn't find its plugin root or its config.
