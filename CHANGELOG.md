@@ -2,14 +2,22 @@
 
 One section per plugin release, one line per item bump. Plugin versions follow SemVer: major for a router or `config/schema.json` `schemaVersion` change, minor for a new or changed playbook or a new skill, patch for small skill fixes.
 
-## 0.14.1
+## 0.14.2
 
-Install fix. Cursor could only load Kyber from `plugins/local`, which a Teams or Enterprise admin can switch off without any message. The repo now also imports as a marketplace, the way the working `adlc` plugin does. No skill or playbook changed.
+Install fix. Cursor could only load Kyber from `plugins/local`, which a Teams or Enterprise admin can switch off without any message. The repo now also imports as a marketplace, the way the working `adlc` plugin does. No skill or playbook changed in this fix; the two skill lines below are main's 0.13.0 to 0.14.0 bumps, listed because this branch started from 0.12.1.
 
 - `.cursor-plugin/marketplace.json`: added, listing the one plugin `kyber` at the repo root, so **Customize > From GitHub Repository** can install it.
 - `.github/workflows/ci.yml`: validates `marketplace.json` against Cursor's marketplace schema and checks it lists the plugin in `plugin.json`.
 - `README.md`: "Install from GitHub instead of a local clone" and "If kyber doesn't show up" under **Install and update**: how to read the plugin log (the `userLocal` flag), the admin setting, and a pointer to installing the skills directly when plugin imports are blocked.
 - `scripts/install.sh`, `scripts/install.ps1`: the closing message points to the README section.
+- skill `kyber` v8 → v11: no change here; the bumps came from main in 0.13.0 to 0.14.0 (see those sections).
+- skill `kyber-help` v1 → v3: no change here; the bumps came from main in 0.13.0 to 0.14.0 (see those sections).
+
+## 0.14.1
+
+Requirements for three ideas from the ADLC comparison, as docs. No skills, playbooks, scripts or config changed.
+
+- Design docs: the ADLC requirements worklog (`docs/worklog/2026-12-15-adlc-requirements/`: grill, requirements, index), ADR-0007 (opt-in, fail-closed `drive-to-green`; a `ci-status` slot; amends ADR-0006's slot list) and ADR-0008 (setup reports post-PR tool readiness and never stores secrets), both Proposed. `AGENTS.md` glossary adds Drive-to-green, Post-PR tools and Design signal.
 
 ## 0.14.0
 
