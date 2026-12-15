@@ -59,7 +59,7 @@ import kyber_config as kc  # noqa: E402
 import kyber_records as kr  # noqa: E402
 import kyber_run as krun  # noqa: E402
 
-PLUGIN_ROOT = Path(__file__).resolve().parents[3]
+PLUGIN_ROOT = kc.PLUGIN_ROOT
 BOTTLENECKS = "BOTTLENECKS.md"
 NOT_ENTRIES = ("README.md", BOTTLENECKS)
 UNUSED_DAYS = 60

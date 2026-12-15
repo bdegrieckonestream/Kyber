@@ -49,19 +49,19 @@
           "enum": ["large", "medium", "small"]
         },
         "roles": {
-          "description": "Model per pstack role. Panel roles take a list; one subagent runs per entry.",
+          "description": "Model per pstack role. Panel roles take a list; one subagent runs per entry. Each model is a slug, or {\"prefer\": [slug, ...]}: the first slug this session can run is used, and inherit-parent when none can.",
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "feature, refactoring": { "$ref": "#/$defs/model" },
-            "bug-fix": { "$ref": "#/$defs/model" },
-            "perf-issue": { "$ref": "#/$defs/model" },
-            "hillclimb": { "$ref": "#/$defs/model" },
-            "judgment and prose": { "$ref": "#/$defs/model" },
-            "arena runners": { "$ref": "#/$defs/modelList" },
-            "arena cross-judge pool": { "$ref": "#/$defs/modelList" },
-            "swarm workers": { "$ref": "#/$defs/model" },
-            "interrogate reviewers": { "$ref": "#/$defs/modelList" }
+            "feature, refactoring": { "$ref": "#/$defs/modelChoice" },
+            "bug-fix": { "$ref": "#/$defs/modelChoice" },
+            "perf-issue": { "$ref": "#/$defs/modelChoice" },
+            "hillclimb": { "$ref": "#/$defs/modelChoice" },
+            "judgment and prose": { "$ref": "#/$defs/modelChoice" },
+            "arena runners": { "$ref": "#/$defs/modelChoiceList" },
+            "arena cross-judge pool": { "$ref": "#/$defs/modelChoiceList" },
+            "swarm workers": { "$ref": "#/$defs/modelChoice" },
+            "interrogate reviewers": { "$ref": "#/$defs/modelChoiceList" }
           }
         },
         "blocked": {
@@ -129,6 +129,24 @@
       "type": "array",
       "minItems": 1,
       "items": { "$ref": "#/$defs/model" }
+    },
+    "modelChoice": {
+      "description": "A model slug, or {\"prefer\": [slug, ...]}, an ordered list of slugs where the first one the session can run wins (end it with auto to never fall through to inherit-parent's warning).",
+      "anyOf": [
+        { "$ref": "#/$defs/model" },
+        {
+          "type": "object",
+          "required": ["prefer"],
+          "properties": {
+            "prefer": { "$ref": "#/$defs/modelList" }
+          }
+        }
+      ]
+    },
+    "modelChoiceList": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/modelChoice" }
     },
     "slots": {
       "type": "object",
