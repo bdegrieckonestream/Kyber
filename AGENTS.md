@@ -56,6 +56,18 @@ _Avoid_: Gate, approval step, pause
 How many **Checkpoints** actually stop a **Run** for the user.
 _Avoid_: Autonomy setting, interaction mode
 
+**Drive-to-green**:
+An **Opt-in skill** that follows an open pull request's checks and fixes only small, clear failures, and reports `UNKNOWN` when it can't tell.
+_Avoid_: Babysitter, autopilot, CI loop
+
+**Post-PR tools**:
+What **Drive-to-green** needs once a pull request is open: a signed-in `gh`, a source of CI status, and on a cloud VM a `GH_TOKEN`. Setup reports whether they are ready and never stores them.
+_Avoid_: CI setup, PR credentials
+
+**Design signal**:
+A review finding whose answer is to revisit the design or spec, not to patch the diff; the other kind is a local fix.
+_Avoid_: Architectural issue, blocker
+
 ### Feedback
 
 **Shift left**:
