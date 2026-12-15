@@ -7,7 +7,8 @@
 **Changelog:**
 - 2026-12-15: Grilled the comparison's ideas 1 to 9 and its three open questions; settled decisions 1 to 5
 - 2026-12-15: Added the "post-PR tools" readiness check as a requirement; settled decision 6
-- 2026-12-15: Requirements written and two ADRs proposed; session closed (status Complete)
+- 2026-12-15: Requirements written and two ADRs proposed
+- 2026-12-15: Round 4 answered (the open questions from the requirements); settled decisions 7 to 11; amended decision 6; ADR-0007 and ADR-0008 updated; Open emptied; session closed (status Complete)
 
 > **How this record was made.** The decisions below are the user's, as given at the end of the grill. The questions are reconstructed from the comparison's idea table and its "Open questions" list, so each decision sits under the question it answers. Each answer is the user's decision as stated; nothing here was decided by the agent.
 
@@ -71,9 +72,39 @@ _Answer_: Yes. Requirements live in the worklog; decisions are promoted to ADRs.
 
 ### Round 3 (added requirement)
 
+> Dated note 2026-12-15, per round 4: Q9's mention of the CircleCI MCP server is superseded by decision 8. The base names no CI product; a `ci-status` slot does.
+
 **Q9 - Does drive-to-green work on a cloud VM and on a machine with no CI tool set up?**
 _Recommended_: Add a setup check, "post-PR tools", that only reports: whether `gh` is signed in, whether the CircleCI MCP server is connected (else CI status falls back to `gh pr checks`), and, on a cloud VM, whether `GH_TOKEN` is set. It never stores a secret and never blocks setup.
 _Answer_: Added as a requirement, as recommended.
+
+### Round 4 (the open questions)
+
+The first draft of the requirements left six questions open. The user answered the fix-round cap and told the agent to take its recommended option for the rest.
+
+**Q10 - Fix-round cap**: How many fix rounds may `drive-to-green` run before it stops? (The draft proposed three.)
+_Recommended_: A fixed three.
+_Answer_: Not fixed: configurable in Kyber's config with a key like `driveToGreen.maxFixRounds`, default 2. Documented in the defaults and schema as a requirement; no code in this PR.
+
+**Q11 - CI source**: The readiness check names the CircleCI MCP server, but ADR-0006 keeps team content out of the base. How does the base name its CI source?
+_Recommended_: It doesn't. A new `ci-status` slot holds a team's way to read checks; `gh pr checks` is the generic fallback.
+_Answer_: Yes, as recommended.
+
+**Q12 - Review threads**: On a PR that isn't a draft, what does `drive-to-green` do with review threads?
+_Recommended_: Report them, each labeled local fix or design signal, and change nothing.
+_Answer_: Yes, as recommended.
+
+**Q13 - Token names**: Which names count as the cloud GitHub token?
+_Recommended_: `GH_TOKEN`, which the config-repo secret already uses, with `GITHUB_TOKEN` accepted too (`gh` reads both).
+_Answer_: Yes, as recommended.
+
+**Q14 - Wording for `unverified`**: Which verdict does an unverified check produce?
+_Recommended_: No new verdict. An unverified criterion makes the Criteria lane `inconclusive`; an unverified live check uses `verified, live lane open (<reason>)`.
+_Answer_: Yes, as recommended.
+
+**Q15 - ADLC interoperability**: Does this work interoperate with OneStream ADLC's `ADLC-Run` trailer or its usage upload?
+_Recommended_: Defer it with the run-signature idea, and list it as out of scope.
+_Answer_: Yes, as recommended.
 
 ## Settled decisions
 
@@ -82,7 +113,12 @@ _Answer_: Added as a requirement, as recommended.
 3. **The tracker stays read-only in the base.** Ticket writes happen only through a team layer's slots. Drive-to-green never moves a ticket's status. (Q6)
 4. **Ideas only, in Kyber's own words.** No ADLC text is copied; the user sees no licensing concern. (Q7)
 5. **Requirements live in the worklog; decisions are promoted to ADRs.** The requirements are in [`designs/0001-requirements-adlc-ideas.md`](../designs/0001-requirements-adlc-ideas.md). Two decisions are proposed as ADRs (see below). (Q8)
-6. **A "post-PR tools" readiness check in setup, report only.** It reports `gh auth status`, whether the CircleCI MCP server is connected (else the fallback is `gh pr checks`), and on a cloud VM whether `GH_TOKEN` is set. It never stores a secret and never blocks setup. (Q9)
+6. **A "post-PR tools" readiness check in setup, report only.** It reports `gh auth status`, which CI source is in force (see decision 8), and on a cloud VM whether a GitHub token is set (decision 10). It never stores a secret and never blocks setup. _(Amended 2026-12-15 per round 4: originally it named the CircleCI MCP server, with `gh pr checks` as the fallback; that is now the OneStream layer's `ci-status` fill and the generic fallback.)_ (Q9)
+7. **The fix-round cap is configurable, default 2.** `drive-to-green` stops after `driveToGreen.maxFixRounds` fix rounds (an integer, at least 1). The key goes in `config/defaults.json`, `config/schema.json`, the layer schema's defaults and the README's configuration table; a requirement here, not code in this PR. It replaces the draft's fixed three. (Q10)
+8. **No CI product in the base; a `ci-status` slot.** The base falls back to `gh pr checks`. A team layer fills the slot, for example the OneStream layer with the CircleCI MCP server when connected. This adds a slot to ADR-0006's list and is recorded in ADR-0007. (Q11)
+9. **Review threads on a non-draft PR are report-only.** `drive-to-green` lists them with the local-fix or design-signal label and never replies, resolves or acts. (Q12)
+10. **Cloud token is `GH_TOKEN`, with `GITHUB_TOKEN` accepted.** The check reports only `set` or `not set` and which name. `KYBER_GITHUB_TOKEN` doesn't count, because `gh` doesn't read it. (Q13)
+11. **Unverified checks add no verdict.** An unverified criterion leaves the Criteria lane `inconclusive`; an unverified live check is `verified, live lane open (<reason>)`. The OneStream ADLC interoperability (`ADLC-Run` trailer, Azure usage) is deferred with the run-signature idea and listed as out of scope. (Q14, Q15)
 
 ## ADRs
 
@@ -90,15 +126,11 @@ Two of the six decisions meet all three tests (hard to reverse, surprising witho
 
 | Candidate | ADR | Decisions |
 |-----------|-----|-----------|
-| Post-PR follow-up is an opt-in, fail-closed skill, not a playbook step | [ADR-0007](../../../adr/0007-opt-in-fail-closed-drive-to-green.md) | 1 (idea 3), 2, 3 |
-| Setup reports post-PR tool readiness and never stores secrets | [ADR-0008](../../../adr/0008-post-pr-tools-readiness-is-reported-never-stored.md) | 6 |
+| Post-PR follow-up is an opt-in, fail-closed skill, not a playbook step; CI status through a `ci-status` slot | [ADR-0007](../../../adr/0007-opt-in-fail-closed-drive-to-green.md) | 1 (idea 3), 2, 3, 8, 9 |
+| Setup reports post-PR tool readiness and never stores secrets | [ADR-0008](../../../adr/0008-post-pr-tools-readiness-is-reported-never-stored.md) | 6, 10 |
 
-Not promoted: decision 1's two other ideas (the verify text and the review lenses are text changes a later PR can reverse), the tracker rule (already recorded by ADR-0006 and grill decisions 8 and 70), the "ideas only" rule (grill decision 70 covers it), and the worklog-versus-ADR rule (it follows the existing convention).
+Not promoted: the cap key (decision 7), which is a setting a later change can alter; decision 1's two other ideas (the verify text and the review lenses are text changes a later PR can reverse), the tracker rule (already recorded by ADR-0006 and grill decisions 8 and 70), the "ideas only" rule (grill decision 70 covers it), and the worklog-versus-ADR rule (it follows the existing convention).
 
 ## Open
 
-Carried into the implementation spec, none of them blocks the requirements:
-
-- **CircleCI in the base.** ADR-0006 keeps team content out of the base, and the readiness check names the CircleCI MCP server. A `ci-status` slot would keep the base generic. See the requirements doc, open question 1.
-- **Review threads on a non-draft PR.** "CI only on drafts" says nothing about ready PRs. The requirements propose report-only. See open question 2.
-- **The OneStream ADLC interoperability question** (the `ADLC-Run` trailer, Azure usage) was not grilled. It belongs with idea 7 (run signature), which is not taken up.
+- None. The six questions the first draft left open are decisions 7 to 11. The requirements doc lists them under "Settled after the first draft".

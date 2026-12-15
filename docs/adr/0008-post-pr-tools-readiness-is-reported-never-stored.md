@@ -14,7 +14,7 @@ Proposed
 
 ## Decision
 
-Setup includes a **post-PR tools** check that only reports. It states whether `gh auth status` succeeds, whether the CircleCI MCP server is connected (if not, CI status falls back to `gh pr checks`), and, on a cloud VM, whether `GH_TOKEN` is set. It writes nothing, never blocks or fails setup, and never stores, copies, logs or prints a secret: `GH_TOKEN` shows only as `set` or `not set`, with no value, length or prefix. It never asks the user to paste a token; a missing tool gets a one-line pointer to the fix.
+Setup includes a **post-PR tools** check that only reports. It states whether `gh auth status` succeeds, which CI source is in force (the `ci-status` slot's fill, else the `gh pr checks` fallback; see [ADR-0007](0007-opt-in-fail-closed-drive-to-green.md)), and, on a cloud VM, whether a GitHub token is set. `GH_TOKEN` is the name, matching the config-repo secret, and `GITHUB_TOKEN` is accepted because `gh` reads it too. It writes nothing, never blocks or fails setup, and never stores, copies, logs or prints a secret: the token shows only as `set` or `not set` and which name, with no value, length or prefix. It never asks the user to paste a token; a missing tool gets a one-line pointer to the fix.
 
 ## Considered Options
 
@@ -25,7 +25,7 @@ Setup includes a **post-PR tools** check that only reports. It states whether `g
 
 ## Consequences
 
-Setup output gains a block that is advice only, so a user can ignore it. Nothing is persisted, so a tool added later is seen the next time the check runs. The check names the CircleCI MCP server in the base plugin, which is team-leaning content in a generic base (ADR-0006); the requirements doc raises a `ci-status` slot as the alternative, and the choice is open until the spec.
+Setup output gains a block that is advice only, so a user can ignore it. Nothing is persisted, so a tool added later is seen the next time the check runs. The check names no CI product, so the base stays generic (ADR-0006). Whether a fill's own tool is connected is the fill's business, and an unreachable source reads as `UNKNOWN` when `drive-to-green` runs.
 
 ## Related ADRs
 
