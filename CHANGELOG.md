@@ -2,6 +2,10 @@
 
 One section per plugin release, one line per item bump. Plugin versions follow SemVer: major for a router or `config/schema.json` `schemaVersion` change, minor for a new or changed playbook or a new skill, patch for small skill fixes.
 
+## 0.14.3
+
+History fix, no content change. Merges `main` into this branch with a real merge commit, because the earlier sync (#18) was squash-merged and `main`'s 0.14.0 and 0.14.1 commits never became ancestors of this branch, so #16 still conflicted. Conflicts in `.cursor-plugin/plugin.json`, `CHANGELOG.md` and `README.md` kept this branch's side, which already held #18's resolution. No skill, playbook, script or config changed.
+
 ## 0.14.2
 
 Install fix. Cursor could only load Kyber from `plugins/local`, which a Teams or Enterprise admin can switch off without any message. The repo now also imports as a marketplace, the way the working `adlc` plugin does. No skill or playbook changed in this fix; the two skill lines below are main's 0.13.0 to 0.14.0 bumps, listed because this branch started from 0.12.1.
