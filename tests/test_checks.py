@@ -80,6 +80,34 @@ def test_check_items(case: Path, tmp_path: Path):
     assert_outcome(case, check_items.run(tree_for(case, tmp_path)))
 
 
+def write_skill(root: Path, name: str, body: str) -> None:
+    folder = root / "skills" / name
+    folder.mkdir(parents=True, exist_ok=True)  # pragma: allowlist secret
+    (folder / "SKILL.md").write_text(
+        f"---\nname: {name}\ndescription: Fixture. Use when testing size limits.\nmetadata:\n  kyber-version: \"1\"\n  origin: kyber\n---\n\n{body}",
+        encoding="utf-8",
+    )
+
+
+def test_skill_body_over_the_token_limit_fails(tmp_path: Path):
+    root = tmp_path / "repo"
+    shutil.copytree(BASE, root)
+    limit_chars = check_items.MAX_BODY_TOKENS * check_items.CHARS_PER_TOKEN
+    write_skill(root, "demo-big", "x" * (limit_chars + 8))
+    write_skill(root, "demo-edge", "x" * (limit_chars - 8))
+    errors = check_items.run(root)
+    assert any("demo-big" in e and "tokens" in e and "Cursor flags" in e for e in errors), errors
+    assert not any("demo-edge" in e for e in errors), errors
+
+
+def test_extension_bodies_are_not_held_to_the_skill_limit(tmp_path: Path):
+    root = tmp_path / "repo"
+    shutil.copytree(BASE, root)
+    extension = root / "extensions" / "base" / "demo-skill" / "SKILL.md"
+    extension.write_text(extension.read_text(encoding="utf-8") + "x" * 40000, encoding="utf-8")
+    assert not [e for e in check_items.run(root) if "tokens" in e]
+
+
 @pytest.mark.parametrize("case", cases("playbooks"), ids=lambda p: p.name)
 def test_check_playbooks(case: Path, tmp_path: Path):
     assert_outcome(case, check_playbooks.run(tree_for(case, tmp_path)))
