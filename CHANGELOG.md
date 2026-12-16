@@ -6,8 +6,8 @@ One section per plugin release, one line per item bump. Plugin versions follow S
 
 Two defects from the Synapse PR #352 run (feedback `2026-12-16-pr-screenshots-posted-as-agent-only-links` and `2026-12-16-verification-screenshots-captured-dropdowns-mid-animation`): PR screenshots reached reviewers as links they couldn't open, and the screenshots caught menus mid-animation on unreadable data. The team-specific half (the `ui-proof` fill's capture helper and seed data) goes to the team layer.
 
-- playbook `open-pr` v1 → v2: PR media never goes through the run's PR tool. Step 5 posts it with `gh pr comment --attach` under the user's token, checks the comment's `body_html` for one `<img` per image, and hands the files and command to the coordinator or user when `gh` is read-only (a cloud worker), instead of inventing another host.
-- skill `kyber` v11 → v12: the `ui-proof` base fallback captures only after the UI has settled (no animation running, menus fully visible), on readable seed data, and the agent looks at each image before it goes into a PR.
+- playbook `open-pr` v1 → v2: PR media never goes through the run's PR tool. Step 5 posts it with `gh pr comment --attach` under the user's token, checks the comment's `body_html` for one `<img` per image, and hands the files and command to the coordinator or user when `gh` is read-only (a cloud worker), instead of inventing another host (description still accurate).
+- skill `kyber` v11 → v12: the `ui-proof` base fallback captures only after the UI has settled (no animation running, menus fully visible), on readable seed data, and the agent looks at each image before it goes into a PR (description still accurate).
 
 ## 0.14.1
 
