@@ -2,20 +2,21 @@
 
 One section per plugin release, one line per item bump. Plugin versions follow SemVer: major for a router or `config/schema.json` `schemaVersion` change, minor for a new or changed playbook or a new skill, patch for small skill fixes.
 
-## 0.14.3
+## 0.15.1
 
-History fix, no content change. Merges `main` into this branch with a real merge commit, because the earlier sync (#18) was squash-merged and `main`'s 0.14.0 and 0.14.1 commits never became ancestors of this branch, so #16 still conflicted. Conflicts in `.cursor-plugin/plugin.json`, `CHANGELOG.md` and `README.md` kept this branch's side, which already held #18's resolution. No skill, playbook, script or config changed.
-
-## 0.14.2
-
-Install fix. Cursor could only load Kyber from `plugins/local`, which a Teams or Enterprise admin can switch off without any message. The repo now also imports as a marketplace, the way the working `adlc` plugin does. No skill or playbook changed in this fix; the two skill lines below are main's 0.13.0 to 0.14.0 bumps, listed because this branch started from 0.12.1.
+Install fix. Cursor could only load Kyber from `plugins/local`, which a Teams or Enterprise admin can switch off without any message. The repo now also imports as a marketplace, the way the working `adlc` plugin does. No skill or playbook changed.
 
 - `.cursor-plugin/marketplace.json`: added, listing the one plugin `kyber` at the repo root, so **Customize > From GitHub Repository** can install it.
 - `.github/workflows/ci.yml`: validates `marketplace.json` against Cursor's marketplace schema and checks it lists the plugin in `plugin.json`.
 - `README.md`: "Install from GitHub instead of a local clone" and "If kyber doesn't show up" under **Install and update**: how to read the plugin log (the `userLocal` flag), the admin setting, and a pointer to installing the skills directly when plugin imports are blocked.
 - `scripts/install.sh`, `scripts/install.ps1`: the closing message points to the README section.
-- skill `kyber` v8 → v11: no change here; the bumps came from main in 0.13.0 to 0.14.0 (see those sections).
-- skill `kyber-help` v1 → v3: no change here; the bumps came from main in 0.13.0 to 0.14.0 (see those sections).
+
+## 0.15.0
+
+Two defects from the Synapse PR #352 run (feedback `2026-12-16-pr-screenshots-posted-as-agent-only-links` and `2026-12-16-verification-screenshots-captured-dropdowns-mid-animation`): PR screenshots reached reviewers as links they couldn't open, and the screenshots caught menus mid-animation on unreadable data. The team-specific half (the `ui-proof` fill's capture helper and seed data) goes to the team layer.
+
+- playbook `open-pr` v1 → v2: PR media never goes through the run's PR tool. Step 5 posts it with `gh pr comment --attach` under the user's token, checks the comment's `body_html` for one `<img` per image, and hands the files and command to the coordinator or user when `gh` is read-only (a cloud worker), instead of inventing another host (description still accurate).
+- skill `kyber` v11 → v12: the `ui-proof` base fallback captures only after the UI has settled (no animation running, menus fully visible), on readable seed data, and the agent looks at each image before it goes into a PR (description still accurate).
 
 ## 0.14.1
 
