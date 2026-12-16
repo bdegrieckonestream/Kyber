@@ -2,7 +2,7 @@
 name: kyber
 description: "Kyber's front door. Routes a task to a playbook, resolves Kyber's config (check-in level, disabled items, model roles, team layers, slots, extension skills), runs the steps, proves the result, and records the run (step timing, usage line, feedback). Use for /kyber, /kyber <task>, /kyber setup, /kyber setup update, /kyber feedback <note>, /kyber retro, or starting any task in a repo that uses Kyber."
 metadata:
-  kyber-version: "11"
+  kyber-version: "12"
   origin: kyber
 ---
 
@@ -89,7 +89,7 @@ A **slot** is a capability a step needs that varies by team or person. Playbooks
 
 | Slot | Used when a step | Base fallback |
 | --- | --- | --- |
-| `ui-proof` | proves a change a person sees in a browser | The repo's `verify-*` skill if it has one, else a recorded live check (Playwright or screenshots) of the changed screen. Outside the fill's `when`, use the fallback |
+| `ui-proof` | proves a change a person sees in a browser | The repo's `verify-*` skill if it has one, else a recorded live check (Playwright or screenshots) of the changed screen. Capture only once the UI has settled (open menus and dialogs fully visible, no animation running; turn animations off where the driver allows), on readable seed data, and look at each image before it goes into a PR. Outside the fill's `when`, use the fallback |
 | `ticket-tracker` | reads a ticket into the work brief, or links one | The task text; a GitHub issue through `gh issue view`. A reference that matches the fill's `pattern` goes through the fill |
 | `ticket-batch` | publishes an approved breakdown as linked tickets | Stop after the approved breakdown and write the graph file locally; never create tickets one by one |
 | `docs-layout` | writes a grill, spec, ADR or ticket graph file | The repo's own convention, else `docs/specs/` for specs and graph files and `docs/adr/` for ADRs |
