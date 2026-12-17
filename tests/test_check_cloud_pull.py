@@ -662,6 +662,8 @@ CLOUD_SITE = "aistage.onestreamtest.com-AIS1"
 STUB_PULL = """import json, os, sys
 with open(os.environ["STUB_PULL_LOG"], "a") as log:
     log.write(json.dumps(sys.argv[1:]) + "\\n")
+with open(os.environ["STUB_PULL_LOG"] + ".target", "w") as target:
+    target.write(os.environ.get("FRAMEWORK_DATABASE_RESOURCE", ""))
 print("==> [teardown] Done")
 sys.exit(int(os.environ.get("STUB_PULL_EXIT", "0")))
 """
@@ -669,8 +671,12 @@ STUB_CONFIG = """import os
 from types import SimpleNamespace
 def load_sync_config(source_env, repo_root):
     assert (repo_root / f".env.cloud.{source_env}").exists()
-    local = SimpleNamespace(framework_database_resource="MYPC", framework_database_schema="Xperiflow", sql_user="u", sql_password="p", site_name=os.environ["STUB_LOCAL_SITE"])
-    return SimpleNamespace(local=local, cloud=SimpleNamespace(site_name=os.environ["STUB_CLOUD_SITE"]))
+    local = SimpleNamespace(framework_database_resource="MYPC", datasources_database_resource="MYPC", framework_database_schema="Xperiflow", sql_user="u", sql_password="p", site_name=os.environ["STUB_LOCAL_SITE"])
+    if os.environ.get("STUB_CONFIG_FAIL"):
+        raise RuntimeError(os.environ["STUB_CONFIG_FAIL"])
+    local.datasources_database_schema = "XperiflowDataSources"
+    cloud = SimpleNamespace(site_name=os.environ["STUB_CLOUD_SITE"], framework_database_schema="sqldb-ds-AIS1-framework", datasources_database_schema="sqldb-ds-AIS1-datasources")
+    return SimpleNamespace(local=local, cloud=cloud)
 """
 STUB_STORAGE = """import hashlib, json, os
 def compute_site_hash(site_name, length=16):
@@ -710,9 +716,8 @@ def pull_env(tmp_path: Path, azcopy_env: dict[str, str]) -> dict[str, str]:
     return azcopy_env
 
 
-def cloud_pull(repo: Path, map_file: Path, env: dict[str, str], *extra: str, any_os: bool = True):  # pragma: allowlist secret
-    flags = ["-AllowNonWindows"] if any_os else []
-    return run(PULL, "-Xperiflow", str(repo), "-SourceEnv", "aistage-ais1", "-ProjectIds", "12", "-Python", sys.executable, "-Map", str(map_file), *flags, *extra, env=env)
+def cloud_pull(repo: Path, map_file: Path, env: dict[str, str], *extra: str, platform: str = "windows"):  # pragma: allowlist secret
+    return run(PULL, "-Xperiflow", str(repo), "-SourceEnv", "aistage-ais1", "-ProjectIds", "12", "-Python", sys.executable, "-Map", str(map_file), "-Platform", platform, *extra, env=env)
 
 
 def pull_calls(tmp_path: Path) -> list[list[str]]:
@@ -806,15 +811,156 @@ def test_a_bad_sas_stops_before_the_pull(tmp_path, map_file, pull_env):
     assert result.returncode == 1 and "lacks read and list" in result.stdout and not pull_calls(tmp_path)
 
 
-def test_linux_fails_clearly_and_names_the_other_tiers(tmp_path, map_file, pull_env):
-    if os.name == "nt":
-        pytest.skip("checks the non-Windows gate")
-    result = cloud_pull(pull_checkout(tmp_path), map_file, pull_env, any_os=False)  # pragma: allowlist secret
-    assert result.returncode == 1 and "live environment tier" in result.stdout and not pull_calls(tmp_path)
+@pytest.fixture
+def sqlpackage(tmp_path: Path, pull_env: dict[str, str]) -> Path:
+    tool = tmp_path / "tools" / "sqlpackage"
+    tool.parent.mkdir()
+    tool.write_text("#!/bin/sh\necho 170.4.83.3\n")
+    tool.chmod(0o755)
+    pull_env["HOME"] = str(tmp_path / "home")
+    return tool
+
+
+def linux_pull(repo: Path, map_file: Path, env: dict[str, str], tool: Path | None, *extra: str):
+    return cloud_pull(repo, map_file, env, *(["-SqlPackage", str(tool)] if tool else []), *extra, platform="linux")
+
+
+def test_linux_plans_the_kyber_import_then_pulls_with_skip_import(tmp_path, map_file, pull_env, sqlpackage):
+    pull_env[SAS_STAGE] = SAS
+    repo = pull_checkout(tmp_path)
+    result = linux_pull(repo, map_file, pull_env, sqlpackage, "--dry-run", "--skip-datasources")
+    assert result.returncode == 0, result.stdout
+    plans = [l for l in result.stdout.splitlines() if l.startswith("OK    plan")]
+    assert [p.split("acquire ")[1].split(".bacpac")[0] for p in plans] == ["sqldb-ds-AIS1-framework", "FOR_12"]
+    [args] = pull_calls(tmp_path)
+    assert args[-4:] == ["--dry-run", "--skip-datasources", "--skip-container-copy", "--skip-import"]
+    link = repo / "environment" / "cloud_sync" / "bin" / "sqlpackage.exe"
+    assert link.is_symlink() and link.resolve() == sqlpackage.resolve()
+
+
+def test_linux_points_the_projects_at_the_docker_engine_s_sql_server(tmp_path, map_file, pull_env, sqlpackage):
+    pull_env[SAS_STAGE] = SAS
+    repo = pull_checkout(tmp_path)
+    (repo / "container.env").write_text("FRAMEWORK_DATABASE_RESOURCE='sql-server,1433'\n")
+    result = linux_pull(repo, map_file, pull_env, sqlpackage, "--dry-run")
+    assert result.returncode == 0, result.stdout
+    assert "would point projects [12] at sql-server,1433, the SQL server in container.env" in result.stdout
+    assert result.stdout.index("OK    pull") < result.stdout.index("engine pointers")
+
+
+def test_linux_without_the_docker_stack_keeps_the_env_file_s_sql_server(tmp_path, map_file, pull_env, sqlpackage):
+    pull_env[SAS_STAGE] = SAS
+    result = linux_pull(pull_checkout(tmp_path), map_file, pull_env, sqlpackage, "--skip-import")
+    assert result.returncode == 0, result.stdout
+    assert "no container.env; the projects keep .env's SQL server" in result.stdout
+
+
+def test_windows_leaves_the_project_pointers_to_the_pull(tmp_path, map_file, pull_env):
+    pull_env[SAS_STAGE] = SAS
+    repo = pull_checkout(tmp_path)
+    (repo / "container.env").write_text("FRAMEWORK_DATABASE_RESOURCE=sql-server,1433\n")
+    result = cloud_pull(repo, map_file, pull_env, "--skip-import")
+    assert result.returncode == 0, result.stdout
+    assert "engine pointers" not in result.stdout
+
+
+def test_linux_keeps_a_sqlpackage_the_checkout_already_has(tmp_path, map_file, pull_env, sqlpackage):
+    repo = pull_checkout(tmp_path)
+    own = repo / "environment" / "cloud_sync" / "bin" / "x" / "sqlpackage.exe"
+    own.parent.mkdir(parents=True)
+    own.write_text("mine")
+    result = linux_pull(repo, map_file, pull_env, sqlpackage, "--dry-run")
+    assert result.returncode == 0, result.stdout
+    assert not (repo / "environment" / "cloud_sync" / "bin" / "sqlpackage.exe").exists() and own.read_text() == "mine"
+
+
+def test_linux_with_skip_import_imports_nothing(tmp_path, map_file, pull_env, sqlpackage):
+    pull_env[SAS_STAGE] = SAS
+    result = linux_pull(pull_checkout(tmp_path), map_file, pull_env, sqlpackage, "--skip-import")
+    assert result.returncode == 0, result.stdout
+    [args] = pull_calls(tmp_path)
+    assert args.count("--skip-import") == 1 and "OK    plan" not in result.stdout and "OK    import" not in result.stdout
+
+
+def test_linux_without_sqlpackage_stops_before_the_pull(tmp_path, map_file, pull_env, sqlpackage):
+    pull_env["PATH"] = os.pathsep.join(p for p in pull_env["PATH"].split(os.pathsep) if not (Path(p) / "sqlpackage").exists())
+    result = linux_pull(pull_checkout(tmp_path), map_file, pull_env, None)
+    assert result.returncode == 1 and lines(result, "FAIL", "sqlpackage") and "aka.ms/sqlpackage-linux" in result.stdout
+    assert not pull_calls(tmp_path)
+
+
+def test_a_failed_linux_import_runs_no_pull(tmp_path, map_file, pull_env, sqlpackage):
+    pull_env.update({SAS_STAGE: SAS, "STUB_CONFIG_FAIL": "bad config"})
+    result = linux_pull(pull_checkout(tmp_path), map_file, pull_env, sqlpackage)
+    assert result.returncode == 1 and lines(result, "FAIL", "import") and "bacpacs already in" in result.stdout
+    assert not pull_calls(tmp_path) and not (tmp_path / "azcopy.log").exists()
+
+
+def test_an_emulator_destination_is_staged_on_disk(tmp_path, map_file, pull_env):
+    pull_env[SAS_STAGE] = SAS
+    repo = pull_checkout(tmp_path)
+    (repo / ".env").write_text(
+        f"FRAMEWORK_DATABASE_RESOURCE=MYPC\nAZURE_STORAGE_ACCOUNT_NAME=devstoreaccount1\n"
+        f"AZURE_STORAGE_CONNECTION_STRING=DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey={LOCAL_KEY};BlobEndpoint=http://127.0.0.1:10000/devstoreaccount1;\n"
+    )
+    result = cloud_pull(repo, map_file, pull_env)
+    assert result.returncode == 0, result.stdout
+    calls = [c["args"] for c in azcopy_calls(tmp_path)]
+    assert len(calls) == 4
+    down, up = calls[0], calls[1]
+    assert down[1].startswith(f"https://sgdsaistageais1.blob.core.windows.net/{container(CLOUD_SITE, 'framework')}/*?") and down[1].endswith(SAS)
+    assert up[1] == str(Path(down[2]) / "*") and up[2].startswith(f"http://127.0.0.1:10000/devstoreaccount1/{container(LOCAL_SITE, 'framework')}?")
+    assert "--from-to=LocalBlob" in up and "--from-to=BlobBlob" not in down
+    assert not Path(down[2]).exists()
+    for secret in ("c2VjcmV0", LOCAL_KEY, "ZHN0LXNpZw"):
+        assert secret not in result.stdout
+
+
+def test_a_cloud_agent_never_lets_the_windows_import_add_a_firewall_rule(tmp_path, map_file, pull_env):
+    pull_env.update({SAS_STAGE: SAS, "KYBER_CLOUD": "1"})
+    result = cloud_pull(pull_checkout(tmp_path), map_file, pull_env)
+    assert result.returncode == 1 and lines(result, "FAIL", "firewall") and "never adds a SQL firewall rule" in result.stdout
+    assert "azure-access-setup.md" in result.stdout and not pull_calls(tmp_path)
+
+
+def test_a_cloud_agent_without_a_sas_never_lets_the_pull_add_a_storage_rule(tmp_path, map_file, pull_env, sqlpackage):
+    with_graph(tmp_path, pull_env, [], {"kvaisqa2": "ok"})
+    pull_env["KYBER_CLOUD"] = "1"
+    result = linux_pull(pull_checkout(tmp_path), map_file, pull_env, sqlpackage, "--skip-import")
+    assert result.returncode == 1 and "never adds a storage network rule" in result.stdout and not pull_calls(tmp_path)
+
+
+def test_a_cloud_agent_on_linux_with_a_sas_pulls(tmp_path, map_file, pull_env, sqlpackage):
+    pull_env.update({SAS_STAGE: SAS, "KYBER_CLOUD": "1"})
+    result = linux_pull(pull_checkout(tmp_path), map_file, pull_env, sqlpackage, "--skip-import")
+    assert result.returncode == 0, result.stdout
+    assert pull_calls(tmp_path)[0][-2:] == ["--skip-import", "--skip-container-copy"]
+
+
+def test_the_preflight_on_a_cloud_agent_says_no_rule_is_added(tmp_path, map_file, az_env):
+    az_env.update(KYBER_CLOUD="1", STUB_AZ_SUBS=SUB)
+    with_graph(tmp_path, az_env, [], {"kvaisqa2": "ok"})
+    result = check(checkout(tmp_path, None), map_file, offline=False, env=az_env)
+    assert lines(result, "OK", "firewall") and "adds no SQL firewall" in result.stdout and not lines(result, "ASK", "firewall")
+
+
+def test_the_pull_targets_the_env_file_sql_server_when_the_environment_names_another(tmp_path, map_file, pull_env):
+    pull_env.update({SAS_STAGE: SAS, "FRAMEWORK_DATABASE_RESOURCE": "SOMEWINDOWSPC"})
+    result = cloud_pull(pull_checkout(tmp_path), map_file, pull_env, "--skip-import")
+    assert result.returncode == 0, result.stdout
+    assert lines(result, "WARN", "local target") and "FRAMEWORK_DATABASE_RESOURCE" in result.stdout and "SOMEWINDOWSPC" not in result.stdout
+    assert (tmp_path / "pull.log.target").read_text() == "MYPC"
+
+
+def test_a_trailing_semicolon_in_the_storage_connection_string_fails_the_preflight(tmp_path, map_file):
+    repo = checkout(tmp_path, None)
+    (repo / ".env").write_text("FRAMEWORK_DATABASE_RESOURCE=MYPC\nAZURE_STORAGE_CONNECTION_STRING='UseDevelopmentStorage=true;'\n")
+    result = check(repo, map_file)
+    assert lines(result, "FAIL", ".env") and "empty part" in result.stdout
 
 
 def test_the_qa_gate_applies_before_the_pull(tmp_path, map_file, pull_env):
     repo = pull_checkout(tmp_path)
     (repo / ".env.cloud.prodenv-ais1").write_text("x=1\n")
-    result = run(PULL, "-Xperiflow", str(repo), "-SourceEnv", "prodenv-ais1", "-ProjectIds", "12", "-Python", sys.executable, "-Map", str(map_file), "-AllowNonWindows", env=pull_env)
+    result = run(PULL, "-Xperiflow", str(repo), "-SourceEnv", "prodenv-ais1", "-ProjectIds", "12", "-Python", sys.executable, "-Map", str(map_file), "-Platform", "windows", env=pull_env)
     assert result.returncode == 1 and "marked kind: prod" in result.stdout and not pull_calls(tmp_path)

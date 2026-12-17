@@ -430,4 +430,18 @@ function Connect-CloudPullAzure {
   [pscustomobject]@{ Error = ''; Principal = $current; Assignee = $current; SignedInHere = $false } # pragma: allowlist secret
 }
 
-Export-ModuleMember -Function Get-CloudPullKeys, Get-CloudPullPlan, Complete-CloudPullPlan, Test-PlanNeedsAzure, Get-MissingValueKeys, Test-SecretsMissing, Get-SourceSummary, Connect-CloudPullAzure, Invoke-Az, Resolve-CloudHost, Get-CloudStorageSasVar, Get-CloudStorageSas, Get-CloudStorageSasSecretName, Resolve-CloudStorageSas, Test-CloudStorageSas, Test-CloudStorageOAuth, Get-StorageFix
+function Get-ShadowedLocalSettings([string]$EnvFile) {
+  # The pull's session reads these from the process first and .env only for what is unset, while the import reads .env
+  $shadowed = [ordered]@{}
+  if (-not (Test-Path $EnvFile)) { return $shadowed }
+  foreach ($line in Get-Content $EnvFile) {
+    if ($line -notmatch '^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$') { continue }
+    $key = $Matches[1]; $value = $Matches[2].Trim('"', "'")
+    if ($key -notmatch '_DATABASE_(RESOURCE|SCHEMA)$' -and $key -notin 'AZURE_STORAGE_CONNECTION_STRING', 'SITE_NAME') { continue }
+    $current = [Environment]::GetEnvironmentVariable($key)
+    if ($value -and $current -and $current -ne $value) { $shadowed[$key] = $value }
+  }
+  $shadowed
+}
+
+Export-ModuleMember -Function Get-ShadowedLocalSettings, Get-CloudPullKeys, Get-CloudPullPlan, Complete-CloudPullPlan, Test-PlanNeedsAzure, Get-MissingValueKeys, Test-SecretsMissing, Get-SourceSummary, Connect-CloudPullAzure, Invoke-Az, Resolve-CloudHost, Get-CloudStorageSasVar, Get-CloudStorageSas, Get-CloudStorageSasSecretName, Resolve-CloudStorageSas, Test-CloudStorageSas, Test-CloudStorageOAuth, Get-StorageFix
