@@ -1,0 +1,9 @@
+{
+  "name": "os-test-ui-harness",
+  "description": "Playwright runner for os-test-ui evidence runs. Installed outside every product repo; see SKILL.md step 2.",
+  "devDependencies": {
+    "@playwright/test": "1.64.1",
+    "@types/node": "^20.19.0",
+    "typescript": "^5.9.3"
+  }
+}

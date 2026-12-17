@@ -2,6 +2,15 @@
 
 One section per plugin release, one line per item bump. Plugin versions follow SemVer: major for a router or `config/schema.json` `schemaVersion` change, minor for a new or changed playbook or a new skill, patch for small skill fixes.
 
+## 0.17.0
+
+The OneStream UI proof and bug-repro set, shipped in the base at the maintainer's request as well as in the OneStream layer (`bdegrieckonestream/Kyber-OneStream` at `2989b97`, with the Synapse PR #352 screenshot fixes). The base `ui-proof` fallback is unchanged; the README shows how to fill the slot with `os-test-ui`.
+
+- skill `os-test-ui` v1: added. The layer's copy with `origin: kyber` and its description quoted (the original was not valid YAML). Steps 1 to 13 moved verbatim to `references/procedure.md` so the body fits Kyber's 4,500-token limit; `SKILL.md` keeps the guardrails, variables, checklist, limits and file map.
+- skill `os-bug-repro` v1: added. Paths point at Kyber's `os-test-ui` and `xpf-cloud-pull`.
+- skill `xpf-cloud-pull` v1: added. A pointer to xperiflow's own `.claude/skills/xpf-cloud-pull/SKILL.md` (at `cc56dbc` when this was written), since the pull is code in that repo (`environment/cloud_sync/`), plus Kyber's QA-only, ask-before-firewall and Windows-only limits.
+- extension `base/diagnosing-bugs` v1: added. For a Synapse or Xperiflow bug, Phases 1 and 2 build the loop on the surface `os-bug-repro` brings up; other bugs follow `diagnosing-bugs` alone.
+
 ## 0.16.0
 
 From the OneStream Teams bug-repro work (QA posts a ticket with its project and environment; a Cloud Agent reproduces and fixes it). The team-specific half (pulling the project from the team's cloud environment, the Synapse stack) lives in the OneStream layer.
