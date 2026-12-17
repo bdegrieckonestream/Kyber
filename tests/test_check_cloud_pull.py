@@ -671,7 +671,7 @@ STUB_CONFIG = """import os
 from types import SimpleNamespace
 def load_sync_config(source_env, repo_root):
     assert (repo_root / f".env.cloud.{source_env}").exists()
-    local = SimpleNamespace(framework_database_resource="MYPC", framework_database_schema="Xperiflow", sql_user="u", sql_password="p", site_name=os.environ["STUB_LOCAL_SITE"])
+    local = SimpleNamespace(framework_database_resource="MYPC", datasources_database_resource="MYPC", framework_database_schema="Xperiflow", sql_user="u", sql_password="p", site_name=os.environ["STUB_LOCAL_SITE"])
     if os.environ.get("STUB_CONFIG_FAIL"):
         raise RuntimeError(os.environ["STUB_CONFIG_FAIL"])
     local.datasources_database_schema = "XperiflowDataSources"
@@ -836,6 +836,32 @@ def test_linux_plans_the_kyber_import_then_pulls_with_skip_import(tmp_path, map_
     assert args[-4:] == ["--dry-run", "--skip-datasources", "--skip-container-copy", "--skip-import"]
     link = repo / "environment" / "cloud_sync" / "bin" / "sqlpackage.exe"
     assert link.is_symlink() and link.resolve() == sqlpackage.resolve()
+
+
+def test_linux_points_the_projects_at_the_docker_engine_s_sql_server(tmp_path, map_file, pull_env, sqlpackage):
+    pull_env[SAS_STAGE] = SAS
+    repo = pull_checkout(tmp_path)
+    (repo / "container.env").write_text("FRAMEWORK_DATABASE_RESOURCE='sql-server,1433'\n")
+    result = linux_pull(repo, map_file, pull_env, sqlpackage, "--dry-run")
+    assert result.returncode == 0, result.stdout
+    assert "would point projects [12] at sql-server,1433, the SQL server in container.env" in result.stdout
+    assert result.stdout.index("OK    pull") < result.stdout.index("engine pointers")
+
+
+def test_linux_without_the_docker_stack_keeps_the_env_file_s_sql_server(tmp_path, map_file, pull_env, sqlpackage):
+    pull_env[SAS_STAGE] = SAS
+    result = linux_pull(pull_checkout(tmp_path), map_file, pull_env, sqlpackage, "--skip-import")
+    assert result.returncode == 0, result.stdout
+    assert "no container.env; the projects keep .env's SQL server" in result.stdout
+
+
+def test_windows_leaves_the_project_pointers_to_the_pull(tmp_path, map_file, pull_env):
+    pull_env[SAS_STAGE] = SAS
+    repo = pull_checkout(tmp_path)
+    (repo / "container.env").write_text("FRAMEWORK_DATABASE_RESOURCE=sql-server,1433\n")
+    result = cloud_pull(repo, map_file, pull_env, "--skip-import")
+    assert result.returncode == 0, result.stdout
+    assert "engine pointers" not in result.stdout
 
 
 def test_linux_keeps_a_sqlpackage_the_checkout_already_has(tmp_path, map_file, pull_env, sqlpackage):
