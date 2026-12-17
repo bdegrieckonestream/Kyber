@@ -46,7 +46,7 @@ function Unset([hashtable]$Values, [string]$Key) { -not $Values.ContainsKey($Key
 
 # Machine
 if ($env:OS -eq 'Windows_NT') { Report OK 'windows' 'the pull needs sqlpackage.exe, Windows authentication and Windows services' }
-else { Report FAIL 'windows' 'the pull runs on Windows only (sqlpackage.exe, Trusted_Connection, Windows services); on a Linux VM use os-bug-repro''s sim tier' }
+else { Report FAIL 'windows' 'the pull runs on Windows only (sqlpackage.exe, Trusted_Connection, Windows services); on a Linux VM use os-bug-repro''s live environment tier for a Synapse or frontend bug, else its sim tier' }
 
 # Checkout
 if (-not (Test-Path (Join-Path $Xperiflow 'environment/cloud_sync'))) {
@@ -156,7 +156,7 @@ if ($Offline) {
   $ips = @(Get-EgressIps)
   foreach ($row in (Get-CursorEgressReport -Ips $ips)) { Report @row }
   if ($account -and -not $sasInfo.Sas -and $user) { $sasInfo = Resolve-CloudStorageSas -SourceEnv $SourceEnv -Vault -IdOnly }
-  if ($account -and $sasInfo.Sas -eq '<in vault>') { Report OK 'storage sas' "$($sasInfo.Source) exists and $user can read it (value not read); cloud_storage_copy.ps1 copies with it" }
+  if ($account -and $sasInfo.Sas -eq '<in vault>') { Report OK 'storage sas' "$($sasInfo.Source) exists and $user can read it (value not read); cloud_pull.ps1 copies the pulled containers with it" }
   elseif ($account -and $sasInfo.Sas) { $row = Test-CloudStorageSas -Sas $sasInfo.Sas -Source $sasInfo.Source -Account $account; Report @row }
   elseif ($account -and $sasInfo.Note) { Report WARN 'storage sas' "$($sasInfo.Note); without $(Get-CloudStorageSasVar $SourceEnv) or that secret, azcopy falls back to OAuth (README.md, Storage SAS)" }
   $hasSas = [bool]$sasInfo.Sas

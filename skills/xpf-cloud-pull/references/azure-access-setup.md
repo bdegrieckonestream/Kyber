@@ -153,4 +153,4 @@ Agents no longer need these, because they read through the SAS and the copies. T
 1. Storage Blob Data Reader for the SP on each environment's storage account.
 2. Key Vault Secrets User for the SP on `kv-cs-<env>-<instance>`, and on `XF-SYNAPSE-SECRET` in `kv-cust-<site>`.
 
-xperiflow's own pull doesn't read the SAS yet: it mints its own from `listKeys`, or falls back to OAuth. Until it gains a SAS input, use `--skip-container-copy` with Kyber's `cloud_storage_copy.ps1`, or `--copy-via-caller-vm`.
+The pull uses the SAS through Kyber, with no xperiflow change: `scripts/cloud_pull.ps1` runs xperiflow's pull with `--skip-container-copy` when the SAS resolves, then copies each container into its local counterpart with the SAS. With no SAS, the pull mints its own from `listKeys` or falls back to OAuth, as before; `--copy-via-caller-vm` stays an option.
