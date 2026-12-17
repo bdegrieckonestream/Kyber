@@ -22,10 +22,11 @@ if (-not (Test-Path "$home_\harness\node_modules\@playwright\test")) {
   Copy-Item -Recurse -Force "$skill\scripts\harness\*" "$home_\harness\"
   Copy-Item -Force "$skill\scripts\harness\.npmrc" "$home_\harness\"
 }
-& $skill\..\kyber\scripts\ensure_playwright.ps1 -Dir "$home_\harness" -InstallHere
+$preflight = & $skill\scripts\find_preflight.ps1 -Kyber '<kyber>'   # in a Kyber run, the kyber skill folder; otherwise leave '<kyber>' as is
+if ($LASTEXITCODE) { $preflight } else { & $preflight -Dir "$home_\harness" -InstallHere }
 ```
 
-On a Linux cloud VM: `bash $skill/../kyber/scripts/ensure_playwright.sh --dir "$home_/harness" --install-here`. The preflight installs the harness's pinned `@playwright/test` and Chromium when either is missing (`--with-deps` on Linux when it has root or passwordless sudo), then launches Chromium once. Run it before every run, not only the first: it takes a few seconds when all is in place. When it prints `Not ready`, stop and show the user its `FAIL` line and the reason it gives (no network, no sudo, disk full); never go on without screenshots or report the UI as verified. The first install takes about 2 minutes and downloads a 118 MB headless Chromium. Re-copy the harness files (not `node_modules`) whenever the skill's copies are newer; a stale `support/test.ts` breaks specs. Run folders live in `$home_\harness\runs\`, so specs resolve `@playwright/test` from the harness.
+On a Linux cloud VM, find it with `-Shell sh` and run `bash <that path> --dir "$home_/harness" --install-here`. `find_preflight.ps1` looks in `<kyber>`, then a kyber skill beside this one, then the Kyber clone in `~/.kyber/kyber` (`$KYBER_HOME/kyber`), so a team layer's or personal copy of this skill finds it too. When it prints a `FAIL` line, no Kyber is installed where it looked: stop and show the user that line. The preflight installs the harness's pinned `@playwright/test` and Chromium when either is missing (`--with-deps` on Linux when it has root or passwordless sudo), then launches Chromium once. Run it before every run, not only the first: it takes a few seconds when all is in place. When it prints `Not ready`, stop and show the user its `FAIL` line and the reason it gives (no network, no sudo, disk full); never go on without screenshots or report the UI as verified. The first install takes about 2 minutes and downloads a 118 MB headless Chromium. Re-copy the harness files (not `node_modules`) whenever the skill's copies are newer; a stale `support/test.ts` breaks specs. Run folders live in `$home_\harness\runs\`, so specs resolve `@playwright/test` from the harness.
 
 ### 3. Worktrees and installs
 

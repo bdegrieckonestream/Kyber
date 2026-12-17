@@ -84,9 +84,11 @@ if (Tool docker) {
 
 # Harness and browser
 $home_ = if ($env:OS_TEST_UI_HOME) { $env:OS_TEST_UI_HOME } else { Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'os-test-ui' }
-$preflight = Join-Path $PSScriptRoot '..\..\kyber\scripts\ensure_playwright.ps1'
+$preflight = & (Join-Path $PSScriptRoot 'find_preflight.ps1')
+$found = $LASTEXITCODE -eq 0
+if (-not $found) { Report FAIL 'playwright preflight' (($preflight -replace '^FAIL\s+playwright preflight\s+', '') + ' (SETUP.md: Tools)') }
 if (-not (Test-Path "$home_\harness\package.json")) { Report WARN 'playwright harness' "not installed yet; SKILL step 2's preflight installs it (about 2 min, 118 MB Chromium)" }
-elseif (-not (Test-Path $preflight)) { Report WARN 'playwright harness' "no Kyber preflight at $preflight; install the kyber skill beside this one" }
+elseif (-not $found) { Report WARN 'playwright harness' 'not checked without the Kyber preflight' }
 else {
   $out = & $preflight -Dir "$home_\harness" -Check
   if ($LASTEXITCODE -eq 0) { Report OK 'playwright harness' "$home_\harness, Chromium starts" }
