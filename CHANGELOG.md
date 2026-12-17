@@ -2,6 +2,12 @@
 
 One section per plugin release, one line per item bump. Plugin versions follow SemVer: major for a router or `config/schema.json` `schemaVersion` change, minor for a new or changed playbook or a new skill, patch for small skill fixes.
 
+## 0.16.0
+
+From the OneStream Teams bug-repro work (QA posts a ticket with its project and environment; a Cloud Agent reproduces and fixes it). The team-specific half (pulling the project from the team's cloud environment, the Synapse stack) lives in the OneStream layer.
+
+- playbook `fix-bug` v1 → v2: step 2 reproduces on the environment and data the bug was reported on whenever they can be reached, with a mocked or fake backend as the last resort that its evidence names, and saves a screenshot of a browser UI bug once the loop goes red; step 6 captures the same screen once it's green, and the pair goes to the PR through `open-pr` step 5. Description updated to say so.
+
 ## 0.15.0
 
 Two defects from the Synapse PR #352 run (feedback `2026-12-16-pr-screenshots-posted-as-agent-only-links` and `2026-12-16-verification-screenshots-captured-dropdowns-mid-animation`): PR screenshots reached reviewers as links they couldn't open, and the screenshots caught menus mid-animation on unreadable data. The team-specific half (the `ui-proof` fill's capture helper and seed data) goes to the team layer.
