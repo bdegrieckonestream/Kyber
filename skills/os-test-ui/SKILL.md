@@ -62,14 +62,14 @@ Stop and say "no UI run needed" when the diff touches no runtime code: docs only
 
 ```powershell
 $skill = '<the folder holding this SKILL.md>'   # in a Kyber run, the path the run block gives for the ui-proof fill, without SKILL.md
-$main  = & (Join-Path $skill 'scripts/synapse_path.ps1')   # the user's main checkout (read only): OS_TEST_UI_SYNAPSE, else C:\dev\repos\ai-xperiflow\synapse, /agent/repos/synapse or C:\agent\repos\synapse
+$main  = & (Join-Path $skill 'scripts/synapse_path.ps1')   # the user's main checkout (read only)
 $wt    = Join-Path (Split-Path $main -Parent) "synapse-worktrees\$([Environment]::UserName)"                     # where run worktrees go
 $home_ = if ($env:OS_TEST_UI_HOME) { $env:OS_TEST_UI_HOME } else { Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'os-test-ui' }   # %LOCALAPPDATA%\os-test-ui; ~/.local/share/os-test-ui on Linux
 ```
 
-On Linux: `pwsh`, `python3`, `scripts/stack.sh` for `stack.ps1`, and `OS_TEST_UI_SYNAPSE` set to the clone unless it is at `/agent/repos/synapse` (a cloud agent's).
+On Linux: `pwsh`, `python3`, `scripts/stack.sh` for `stack.ps1`, and `OS_TEST_UI_SYNAPSE` set to the clone unless it is `/agent/repos/synapse`.
 
-The Playwright MCP is named `user-playwright` or `plugin-playwright-playwright` depending on how it was installed; use whichever the session lists. If it fails to open Chrome, the machine has none: start it with `--browser msedge` on Windows or `--browser chromium` on Linux (SETUP.md: Cursor).
+The Playwright MCP is named `user-playwright` or `plugin-playwright-playwright` depending on how it was installed; use whichever the session lists.
 
 Shell calls on this machine cost 10 to 60 s each. Batch independent commands, run installs and servers in the background, and read files with the file-read tool.
 
