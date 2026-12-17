@@ -30,6 +30,8 @@ On 2026-12-17 (`modified` 2026-12-17T14:24Z) current agents egress from four any
 
 A VM's egress IP changes between connections and between runs (one VM showed `3.41.220.x`, another `3.41.214.x`), so allow every block, never a single IP. The blocks are shared with other Cursor customers: the rule only opens the network path, and the SQL login, SAS or role still does the authentication. Kyber keeps the blocks in [`cursor-egress.json`](../cursor-egress.json). Its checks print the VM's egress IP, flag one outside the blocks, and WARN when `ips.json` changes.
 
+**Restricted-egress environments use other IPs.** A Cursor environment with a restricted egress policy sends traffic through a NAT pool, not the anyrun blocks. On 2026-12-17 a VM in such an environment egressed from `54.86.224.244`, `18.210.138.74`, `54.197.166.9`, `18.215.85.231` and `52.71.224.55` within an hour, none in the allowlist, so both SQL servers refused it with 40615. Don't add those IPs: they are shared and they change. Run cloud pulls from an environment with unrestricted egress. On a cloud agent Kyber never adds a firewall rule; its 40615 message names the IP Azure saw and points here.
+
 ## 4. IP rules and their limits
 
 | Target | Rule limit | What to add |
@@ -130,7 +132,7 @@ Or run Kyber's checks, which do all of this without printing a value: `check_clo
 
 | Error | Meaning | Fix |
 |---|---|---|
-| SQL **40615** "Client with IP address … is not allowed" | the SQL firewall blocks the egress IP | add the IP's block (section 4) |
+| SQL **40615** "Client with IP address … is not allowed" | the SQL firewall blocks the egress IP | add the IP's block (section 4); an IP outside every block is a restricted-egress environment (section 3), so use an unrestricted one |
 | SQL **18456** login failed | past the firewall; wrong or probe login | use the real login from the vault copy |
 | Storage 403 **AuthorizationFailure** | the storage network rule blocks the IP | add the block, or the account is on selected networks |
 | Storage 403 **AuthorizationPermissionMismatch** | network OK, no data role for the identity | use the SAS (section 7), or Storage Blob Data Reader from an Owner or User Access Administrator |

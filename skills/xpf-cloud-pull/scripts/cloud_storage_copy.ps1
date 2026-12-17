@@ -49,6 +49,19 @@ function Close-Run {
   if ($login -and $login.SignedInHere) { & az logout --username $env:AZURE_CLIENT_ID *> $null }
   if ($Xperiflow) { $env:AZURE_STORAGE_CONNECTION_STRING = $priorConn }
 }
+function Invoke-AzCopy([string]$C, [string]$From, [string]$To, [string[]]$Mode) {
+  $out = & azcopy copy $From $To --recursive=true @Mode 2>&1  # pragma: allowlist secret
+  $code = $LASTEXITCODE
+  $out | ForEach-Object { Hide "$_" }
+  if ($code -eq 0) { return }
+  $text = ($out | ForEach-Object { "$_" }) -join "`n"
+  if ($text -match '(AuthorizationPermissionMismatch|AuthorizationFailure|AuthenticationFailed|AuthorizationResourceTypeMismatch)') {
+    $who = if ($sas) { 'the SAS' } else { 'the signed-in az identity' }
+    Stop 'copy' "$account/${C}: $(Get-StorageFix $Matches[1] $account $who)"
+  }
+  $said = @($out | ForEach-Object { "$_".Trim() } | Where-Object { $_ -match '(?i)error|failed' }) | Select-Object -Last 1
+  Stop 'copy' "$account/${C}: azcopy exited $code$(if ($said) { ": $(Hide $said)" })"
+}
 function Test-ContainerName([string]$Name) { $Name -match '^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$' -and $Name -notmatch '--' }
 
 # pwsh -File passes "a,b" as one string
@@ -117,19 +130,18 @@ for ($i = 0; $i -lt @($Container).Count; $i++) {
     if ($DryRun) { continue }
     $dst = $Destination
   }
-  # --from-to: azcopy can't infer an emulator (Azurite) destination
-  $mode = @(); if ($Xperiflow) { $mode += '--from-to=BlobBlob' }
-  $out = & azcopy copy $src $dst --recursive=true --overwrite=ifSourceNewer @mode 2>&1  # pragma: allowlist secret
-  $code = $LASTEXITCODE
-  $out | ForEach-Object { Hide "$_" }
-  if ($code -ne 0) {
-    $text = ($out | ForEach-Object { "$_" }) -join "`n"
-    if ($text -match '(AuthorizationPermissionMismatch|AuthorizationFailure|AuthenticationFailed|AuthorizationResourceTypeMismatch)') {
-      $who = if ($sas) { 'the SAS' } else { 'the signed-in az identity' }
-      Stop 'copy' "$account/${c}: $(Get-StorageFix $Matches[1] $account $who)"
-    }
-    $said = @($out | ForEach-Object { "$_".Trim() } | Where-Object { $_ -match '(?i)error|failed' }) | Select-Object -Last 1
-    Stop 'copy' "$account/${c}: azcopy exited $code$(if ($said) { ": $(Hide $said)" })"
+  if ($Xperiflow -and $endpoint -like 'http://*') {
+    # An emulator (Azurite) can't fetch from the cloud itself, so azcopy's service-to-service copy gets 404: stage on disk
+    $stage = Join-Path ([IO.Path]::GetTempPath()) "kyber-copy-$([guid]::NewGuid().ToString('N'))"
+    New-Item -ItemType Directory -Force $stage | Out-Null
+    try {
+      Invoke-AzCopy $c ("https://$account.blob.core.windows.net/$c/*" + $(if ($sas) { "?$sas" } else { '' })) $stage @()
+      Invoke-AzCopy $c (Join-Path $stage '*') $dst @('--overwrite=ifSourceNewer', '--from-to=LocalBlob')
+    } finally { Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue }
+  } else {
+    # --from-to: azcopy can't infer the destination's kind from a custom BlobEndpoint
+    $mode = @('--overwrite=ifSourceNewer'); if ($Xperiflow) { $mode += '--from-to=BlobBlob' }
+    Invoke-AzCopy $c $src $dst $mode
   }
 }
 Close-Run

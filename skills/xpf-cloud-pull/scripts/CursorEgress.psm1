@@ -86,4 +86,10 @@ function Get-CursorEgressReport {
   , $rows
 }
 
-Export-ModuleMember -Function Get-CursorEgressReport, Get-EgressIps, Test-IpInCidr
+function Test-CursorCloudAgent {
+  # Same rule as kyber_config.is_cloud: KYBER_CLOUD decides, else CLOUD_AGENT_* variables or /agent/repos
+  if ($env:KYBER_CLOUD) { return $env:KYBER_CLOUD.Trim().ToLower() -notin '0', 'false', 'no' }
+  [bool](Get-ChildItem Env: | Where-Object { $_.Name -like 'CLOUD_AGENT_*' } | Select-Object -First 1) -or (Test-Path '/agent/repos' -PathType Container)
+}
+
+Export-ModuleMember -Function Get-CursorEgressReport, Get-EgressIps, Test-IpInCidr, Test-CursorCloudAgent

@@ -30,16 +30,23 @@ function Tool([string]$Name) { Get-Command $Name -ErrorAction SilentlyContinue |
 # Tools
 if (Tool git) { Report OK 'git' (git --version) } else { Report FAIL 'git' 'not on PATH (SETUP.md: Tools)' }
 
+$onWindows = -not ((Test-Path variable:IsWindows) -and -not $IsWindows)
+# stack.sh puts the newest ~/.nvm Node 24 first on PATH, so on Linux that counts even when `node` is another version.
+$nvm24 = if (-not $onWindows) { Get-Item "$HOME/.nvm/versions/node/v24.*" -ErrorAction SilentlyContinue | Select-Object -Last 1 }
+$nodeHint = if ($onWindows) { 'nvm-windows' } else { 'nvm install 24' }
 if (Tool node) {
   $v = Version (node --version)
-  if ($v.Major -eq 24) { Report OK 'node' "v$v" } else { Report FAIL 'node' "v$v; Synapse needs 24.x (SETUP.md: Tools, nvm-windows)" }
-} else { Report FAIL 'node' 'not on PATH; install Node 24.x (SETUP.md: Tools)' }
+  if ($v.Major -eq 24) { Report OK 'node' "v$v" }
+  elseif ($nvm24) { Report OK 'node' "$($nvm24.Name) under ~/.nvm (stack.sh uses it; PATH has v$v)" }
+  else { Report FAIL 'node' "v$v; Synapse needs 24.x (SETUP.md: Tools, $nodeHint)" }
+} else { Report FAIL 'node' "not on PATH; install Node 24.x (SETUP.md: Tools, $nodeHint)" }
 
 if (Tool npm) { Report OK 'npm' (npm --version) } else { Report FAIL 'npm' 'not on PATH' }
 
 $python = Tool python
+if (-not $python) { $python = Tool python3 }
 if ($python -and $python.Source -notlike '*WindowsApps*') {
-  $v = Version (& python --version 2>&1)
+  $v = Version (& $python.Source --version 2>&1)
   if ($v -and $v -ge [version]'3.10.0') { Report OK 'python' "$v ($($python.Source))" } else { Report FAIL 'python' "$v; needs 3.10 or later" }
 } else { Report FAIL 'python' 'not on PATH, or only the Microsoft Store alias (SETUP.md: Tools)' }
 
@@ -54,11 +61,11 @@ if (Tool gh) {
 } else { Report FAIL 'gh' 'not on PATH; install GitHub CLI 2.99.0 or later (SETUP.md: GitHub CLI)' }
 
 # Synapse main checkout
-if (Test-Path (Join-Path $Synapse 'package.json')) {
+if (Test-Path "$Synapse/package.json") {
   Report OK 'synapse checkout' $Synapse
-  if (Test-Path (Join-Path $Synapse '.npmrc')) { Report OK 'synapse .npmrc' 'present (not read)' } else { Report FAIL 'synapse .npmrc' "missing in $Synapse; installs of @onestack/* will fail (SETUP.md: Synapse)" }
-  if (Test-Path (Join-Path $Synapse '.env')) { Report OK 'synapse .env' 'present (not read)' } else { Report FAIL 'synapse .env' "missing; copy .env.example to .env in $Synapse (SETUP.md: Synapse)" }
-  if (Test-Path (Join-Path $Synapse 'node_modules\@onestack')) { Report OK 'synapse install' 'node_modules\@onestack present, so the feed worked at least once' } else { Report WARN 'synapse install' 'no node_modules\@onestack; run `npm ci` once in the checkout to prove the feed credential (SETUP.md: Synapse)' }
+  if (Test-Path "$Synapse/.npmrc") { Report OK 'synapse .npmrc' 'present (not read)' } else { Report FAIL 'synapse .npmrc' "missing in $Synapse; installs of @onestack/* will fail (SETUP.md: Synapse)" }
+  if (Test-Path "$Synapse/.env") { Report OK 'synapse .env' 'present (not read)' } else { Report FAIL 'synapse .env' "missing; copy .env.example to .env in $Synapse (SETUP.md: Synapse)" }
+  if (Test-Path "$Synapse/node_modules/@onestack") { Report OK 'synapse install' 'node_modules\@onestack present, so the feed worked at least once' } else { Report WARN 'synapse install' 'no node_modules\@onestack; run `npm ci` once in the checkout to prove the feed credential (SETUP.md: Synapse)' }
 } else { Report FAIL 'synapse checkout' "no package.json at $Synapse; clone it there or set OS_TEST_UI_SYNAPSE (SETUP.md: Synapse)" }
 
 # Engine
@@ -76,7 +83,7 @@ if (Tool docker) {
 } else { Report OK 'docker' 'not installed; fine if the engine is IIS' }
 
 # Harness and browser
-$home_ = if ($env:OS_TEST_UI_HOME) { $env:OS_TEST_UI_HOME } else { "$env:LOCALAPPDATA\os-test-ui" }
+$home_ = if ($env:OS_TEST_UI_HOME) { $env:OS_TEST_UI_HOME } else { Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'os-test-ui' }
 $preflight = Join-Path $PSScriptRoot '..\..\kyber\scripts\ensure_playwright.ps1'
 if (-not (Test-Path "$home_\harness\package.json")) { Report WARN 'playwright harness' "not installed yet; SKILL step 2's preflight installs it (about 2 min, 118 MB Chromium)" }
 elseif (-not (Test-Path $preflight)) { Report WARN 'playwright harness' "no Kyber preflight at $preflight; install the kyber skill beside this one" }
@@ -86,9 +93,13 @@ else {
   else { Report WARN 'playwright harness' "$((@($out) -match '^FAIL' | Select-Object -First 1) -replace '^FAIL\s+', ''); SKILL step 2's preflight installs it" }
 }
 
+$netTcp = Get-Command Get-NetTCPConnection -ErrorAction SilentlyContinue
+$listeners = if (-not $netTcp) { [System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() }
 foreach ($port in 3310, 3311, 3299, 3298) {
-  $l = Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue | Select-Object -First 1
-  if ($l) { Report WARN "port $port" "in use by PID $($l.OwningProcess); the run will pick other ports" }
+  if ($netTcp) {
+    $l = Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($l) { Report WARN "port $port" "in use by PID $($l.OwningProcess); the run will pick other ports" }
+  } elseif (@($listeners | Where-Object Port -eq $port).Count) { Report WARN "port $port" 'in use; the run will pick other ports' }
 }
 
 Report INFO 'playwright MCP' 'cannot be checked from a shell; the agent confirms it sees user-playwright or plugin-playwright-playwright (SETUP.md: Cursor)'

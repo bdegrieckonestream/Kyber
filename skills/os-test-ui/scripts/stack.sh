@@ -6,10 +6,10 @@
 # which would beat .env.local), no .env copy from a main checkout (not needed, .env.local is enough), no Windows port probing.
 set -euo pipefail
 ACTION=${1:?up|down}; NAME=${2:?name}
-TMUX="tmux -f /exec-daemon/tmux.portal.conf"
+TMUX=tmux; [ -f /exec-daemon/tmux.portal.conf ] && TMUX="tmux -f /exec-daemon/tmux.portal.conf"
 MAPPING=dev-fixtures/application-backend-mapping.json
 APP=OneStream_AISDevelopment_v930 # pragma: allowlist secret
-NODE24=$(ls -d "$HOME"/.nvm/versions/node/v24.* | sort -V | tail -1)
+NODE24=$(ls -d "$HOME"/.nvm/versions/node/v24.* 2>/dev/null | sort -V | tail -1) || NODE24=
 if [ "$ACTION" = down ]; then
   WT=${3:?worktree}
   $TMUX kill-session -t "=os-$NAME" 2>/dev/null || true # pragma: allowlist secret
@@ -17,6 +17,7 @@ if [ "$ACTION" = down ]; then
   git -C "$WT" checkout -- $MAPPING; rm -f "$4/stack/$NAME.port"; echo "$NAME: stopped; mapping restored"; exit 0
 fi
 WT=${3:?worktree}; PORT=${4:?port}; RUN=${5:?run}; BACKEND=${6:-http://127.0.0.1:11177}
+[ -n "$NODE24" ] || { echo "no Node 24 under ~/.nvm/versions/node; run: nvm install 24"; exit 1; }
 mkdir -p "$RUN/stack"
 if (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; then echo "port $PORT busy"; exit 1; fi
 [ -d "$WT/node_modules" ] || { echo "no node_modules in $WT"; exit 1; }

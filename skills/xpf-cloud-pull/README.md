@@ -60,10 +60,12 @@ Discovery is admin-free, but **xperiflow's pull** (not Kyber) still runs Azure s
 
 Admin-free ways around them:
 
-- **A storage SAS** (`CLOUD_STORAGE_SAS_<ENV>`, or `kvaisqa2` `CLOUD-STORAGE-SAS-<ENV>`): `scripts/cloud_pull.ps1` then runs the pull with `--skip-container-copy` and copies the blobs itself with the SAS, so neither the storage network rule nor key listing is needed. The storage account must allow the caller's IP (both QA accounts allow Cursor's blocks; see below). The SQL firewall rule is still the pull's.
+- **A storage SAS** (`CLOUD_STORAGE_SAS_<ENV>`, or `kvaisqa2` `CLOUD-STORAGE-SAS-<ENV>`): `scripts/cloud_pull.ps1` then runs the pull with `--skip-container-copy` and copies the blobs itself with the SAS, so neither the storage network rule nor key listing is needed. The storage account must allow the caller's IP (both QA accounts allow Cursor's blocks; see below). The SQL firewall rule is still the pull's on Windows; on Linux Kyber imports and the pull runs with `--skip-import`, which adds no SQL rule.
 - **`--copy-via-caller-vm`** on xperiflow's pull copies blobs through a VM already inside the environment's network, so no storage network rule or key listing is needed from the caller.
 - **Pull from inside the environment's network** (a jump box / the caller VM), where the SQL firewall and storage rules already allow the source IP.
 - Otherwise a **human runs those steps** (or holds the rights), rather than granting the service principal management roles.
+
+On a Cursor cloud agent Kyber never adds a firewall or network rule, and `cloud_pull.ps1` stops before any pull that would: a Windows import, or a pull with no storage SAS. The egress must already be inside the allowlisted blocks (below).
 
 The preflight WARNs (it does not fail) when it can't confirm these rights, and names the option above, so an admin-free pull can still proceed.
 
@@ -71,13 +73,13 @@ The preflight WARNs (it does not fail) when it can't confirm these rights, and n
 
 State on 2026-12-17. The step-by-step setup for another environment is in [references/azure-access-setup.md](references/azure-access-setup.md).
 
-- **Network: allowlisted.** Current Cursor cloud agents egress from four anyrun `/26` blocks published at <https://cursor.com/docs/ips.json>: `3.41.220.64/26`, `3.41.214.64/26`, `3.43.77.64/26` and `3.42.159.192/26` (kept in [`cursor-egress.json`](cursor-egress.json)). The blocks are allowed on both SQL servers (`sql-ds-aistage-ais1`, `sql-ds-aisqa2-ais2`), on storage `sgdsaisqa2ais2`, and on the vaults `kvaisqa2`, `kv-cust-aistage` and `kv-cust-wandb1`. The vaults also allow Cursor's 416 legacy `/32` addresses; SQL and storage, whose rule limits are lower, don't. `sgdsaistageais1` and `kv-cs-aistage-ais1` allow all networks. Both checks print this VM's egress IP and flag one outside the blocks.
+- **Network: allowlisted.** Current Cursor cloud agents egress from four anyrun `/26` blocks published at <https://cursor.com/docs/ips.json>: `3.41.220.64/26`, `3.41.214.64/26`, `3.43.77.64/26` and `3.42.159.192/26` (kept in [`cursor-egress.json`](cursor-egress.json)). The blocks are allowed on both SQL servers (`sql-ds-aistage-ais1`, `sql-ds-aisqa2-ais2`), on storage `sgdsaisqa2ais2`, and on the vaults `kvaisqa2`, `kv-cust-aistage` and `kv-cust-wandb1`. The vaults also allow Cursor's 416 legacy `/32` addresses; SQL and storage, whose rule limits are lower, don't. `sgdsaistageais1` and `kv-cs-aistage-ais1` allow all networks. Both checks print this VM's egress IP and flag one outside the blocks. **Restricted-egress environments differ:** a Cursor environment with a restricted egress policy leaves through a NAT pool whose IPs are not in these blocks (on 2026-12-17 they were in `18.x`, `52.x` and `54.x` ranges, changing per connection), so the SQL servers refuse it with 40615. Run the pull from an environment with unrestricted egress. Kyber never adds a rule for the NAT IP; the 40615 message names the IP and this runbook.
 - **The SP's access, without role assignments.** The SP has secret `get` on `kvaisqa2`, which holds the copies agents read: `PRD1SQLUser` / `PRD1SQLPassword` (aisqa2), `AISTAGE-AIS1-SQL-USER` / `-PASSWORD`, `OIS-CLIENT-SECRET-AISTAGE-AIS1`, `OIS-CLIENT-SECRET-WANDB1-AIS3`, and the read/list SAS `CLOUD-STORAGE-SAS-AISTAGE-AIS1` / `-AISQA2-AIS2` (90 days, account key1). The copies go stale when a source secret rotates.
 - **Still blocked, and optional now:** Storage Blob Data Reader on both storage accounts, Key Vault Secrets User on `kv-cs-aistage-ais1`, and read on `XF-SYNAPSE-SECRET`. Each needs an Owner or User Access Administrator: the AI Ops roles exclude role-assignment writes.
 
 | Error | Means | Fix |
 |---|---|---|
-| SQL 40615 | the SQL firewall blocks the egress IP | the IP's Cursor block on the server (the egress line names it) |
+| SQL 40615 | the SQL firewall blocks the egress IP | the IP's Cursor block on the server (the egress line names it); from a restricted-egress environment, an unrestricted one. Kyber never adds a rule on a cloud agent |
 | SQL 18456 | past the firewall; the login is wrong | the login from the vault |
 | Storage 403 `AuthorizationPermissionMismatch` | network OK, no data role | the SAS, or Storage Blob Data Reader from an Owner or User Access Administrator |
 | Storage 403 `AuthorizationFailure` | the storage network rule blocks the IP | the block on the account |

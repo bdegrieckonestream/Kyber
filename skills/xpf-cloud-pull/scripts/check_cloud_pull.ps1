@@ -22,7 +22,8 @@ param(
   [Parameter(Mandatory = $true)][string]$SourceEnv, # pragma: allowlist secret
   [switch]$Offline,
   [string]$Map = (Join-Path $PSScriptRoot '../environments.json'),
-  [switch]$HumanLogin
+  [switch]$HumanLogin,
+  [ValidateSet('auto', 'windows', 'linux')][string]$Platform = 'auto'
 )
 $ErrorActionPreference = 'Continue'
 Import-Module (Join-Path $PSScriptRoot 'CloudPullDiscovery.psm1') -Force
@@ -45,8 +46,9 @@ function ReadEnv([string]$Path) {
 function Unset([hashtable]$Values, [string]$Key) { -not $Values.ContainsKey($Key) -or -not $Values[$Key] -or $Values[$Key] -match '^<.*>$' }
 
 # Machine
-if ($env:OS -eq 'Windows_NT') { Report OK 'windows' 'the pull needs sqlpackage.exe, Windows authentication and Windows services' }
-else { Report FAIL 'windows' 'the pull runs on Windows only (sqlpackage.exe, Trusted_Connection, Windows services); on a Linux VM use os-bug-repro''s live environment tier for a Synapse or frontend bug, else its sim tier' }
+$linux = if ($Platform -eq 'auto') { $env:OS -ne 'Windows_NT' } else { $Platform -eq 'linux' }
+if ($linux) { Report OK 'platform' 'Linux: cloud_pull.ps1 imports over SQL authentication with a Linux sqlpackage (linux_import.py), then runs the pull with --skip-import' }
+else { Report OK 'platform' 'Windows: the pull imports with sqlpackage.exe and Windows authentication' }
 
 # Checkout
 if (-not (Test-Path (Join-Path $Xperiflow 'environment/cloud_sync'))) {
@@ -66,12 +68,20 @@ if (Test-Path $versionFile) {
 } else { Report WARN 'code framework version' "no $versionFile; the version check can't run (how-to: Check versions before you pull)" }
 
 # Tools
-$sqlpackage = Get-ChildItem -Path (Join-Path $Xperiflow 'bin') -Recurse -Filter 'sqlpackage*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
-if ($sqlpackage) {
-  $v = [version]($sqlpackage.VersionInfo.FileVersion -replace '[^\d.].*$', '')
-  if ($v -ge [version]'170.3.93.6') { Report OK 'sqlpackage' "$v in bin\" }
-  else { Report FAIL 'sqlpackage' "$v in bin\ fails on Import; put 170.3.93.6 or later from https://aka.ms/sqlpackage-windows in bin\ (how-to: Steps, [preflight])" }
-} else { Report FAIL 'sqlpackage' 'none in bin\; the auto-download fetches 170.0.94.3, which fails on Import. Put 170.3.93.6 or later from https://aka.ms/sqlpackage-windows in bin\ first (how-to: Steps, [preflight])' }
+if ($linux) {
+  $sp = @($env:SQLPACKAGE, (Tool sqlpackage).Source, (Join-Path $HOME 'sqlpackage/sqlpackage')) | Where-Object { $_ -and (Test-Path $_ -PathType Leaf) } | Select-Object -First 1
+  if ($sp) {
+    $v = "$(& $sp /version 2>$null)".Trim()
+    if ($LASTEXITCODE -eq 0 -and $v) { Report OK 'sqlpackage' "$v at $sp" } else { Report FAIL 'sqlpackage' "$sp does not run (sqlpackage /version); unzip https://aka.ms/sqlpackage-linux again and chmod +x it" }
+  } else { Report FAIL 'sqlpackage' 'no Linux sqlpackage (SQLPACKAGE, PATH or ~/sqlpackage/sqlpackage); unzip https://aka.ms/sqlpackage-linux to ~/sqlpackage and chmod +x ~/sqlpackage/sqlpackage' }
+} else {
+  $sqlpackage = Get-ChildItem -Path (Join-Path $Xperiflow 'bin') -Recurse -Filter 'sqlpackage*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+  if ($sqlpackage) {
+    $v = [version]($sqlpackage.VersionInfo.FileVersion -replace '[^\d.].*$', '')
+    if ($v -ge [version]'170.3.93.6') { Report OK 'sqlpackage' "$v in bin\" }
+    else { Report FAIL 'sqlpackage' "$v in bin\ fails on Import; put 170.3.93.6 or later from https://aka.ms/sqlpackage-windows in bin\ (how-to: Steps, [preflight])" }
+  } else { Report FAIL 'sqlpackage' 'none in bin\; the auto-download fetches 170.0.94.3, which fails on Import. Put 170.3.93.6 or later from https://aka.ms/sqlpackage-windows in bin\ first (how-to: Steps, [preflight])' }
+}
 if (Tool az) { Report OK 'az' 'Azure CLI on PATH' } else { Report FAIL 'az' 'not on PATH; install the Azure CLI (winget install Microsoft.AzureCLI), then az login' }
 if (Tool azcopy) { Report OK 'azcopy' 'on PATH' } else { Report WARN 'azcopy' 'not on PATH; [storage-copy] uses azcopy (or --copy-via-caller-vm); the how-to does not say whether the pull fetches it' }
 if (Tool sqlcmd) { Report OK 'sqlcmd' 'on PATH (version and stamp queries)' } else { Report WARN 'sqlcmd' 'not on PATH; the how-to''s version, stamp and FKUseCaseID checks use it (or run them in SSMS)' }
@@ -83,6 +93,10 @@ if (Test-Path $envFile) {
   $local = ReadEnv $envFile
   if (Unset $local 'FRAMEWORK_DATABASE_RESOURCE') { Report FAIL '.env' 'no FRAMEWORK_DATABASE_RESOURCE; it names the local SQL Server the pull imports into and points projects at' }
   else { $sqlServer = $local['FRAMEWORK_DATABASE_RESOURCE']; Report OK '.env' 'FRAMEWORK_DATABASE_RESOURCE set (value not shown)' }
+  $storage = "$($local['AZURE_STORAGE_CONNECTION_STRING'])"
+  if ($storage -match ';\s*;|;\s*$') { Report FAIL '.env' "AZURE_STORAGE_CONNECTION_STRING has an empty part (a trailing or doubled ';', common when pasting Azurite's string); xperiflow's parser rejects it, so drop the extra ';'" }
+  $shadowed = Get-ShadowedLocalSettings $envFile
+  if ($shadowed.Count) { Report WARN 'local target' "the process environment sets $($shadowed.Keys -join ', ') to values other than .env's; the pull's session would prefer them, so cloud_pull.ps1 passes .env's values to the pull (values not shown)" }
 } else { Report FAIL '.env' "no .env at $Xperiflow; the pull reads the local settings from it" }
 
 # The environment and its CLOUD_* values (QA gate, then discovery in Azure)
@@ -175,10 +189,21 @@ if ($Offline) {
   if (-not $ip) { Report FAIL 'network' 'cannot reach the internet to find this machine''s public IP; the pull needs Azure SQL and Storage' }
   else {
     $server = if ($cloud['CLOUD_SQL_SERVER']) { $cloud['CLOUD_SQL_SERVER'] } else { "<CLOUD_SQL_SERVER>" }
-    Report ASK 'firewall' "[preflight] adds rule dev-pull-$env:USERNAME for $ip on $server and $ip to the storage account's network rules; [teardown] removes them. Ask the user before the pull, and say so if a run stops before teardown"
+    if (Test-CursorCloudAgent) { Report OK 'firewall' "a Cursor cloud agent: Kyber adds no SQL firewall or storage network rule, so $server must already allow this egress (the allowlisted anyrun blocks; restricted-egress environments use NAT IPs outside them). cloud_pull.ps1 stops instead of letting the pull add one (references/azure-access-setup.md)" }
+    else { Report ASK 'firewall' "[preflight] adds rule dev-pull-$env:USERNAME for $ip on $server and $ip to the storage account's network rules; [teardown] removes them. Ask the user before the pull, and say so if a run stops before teardown" }
   }
-  if ($sqlServer -and (Tool sqlcmd)) {
-    & sqlcmd -S $sqlServer -E -l 5 -b -Q 'SELECT 1' *> $null
+  $sqlcmd = Tool sqlcmd; if (-not $sqlcmd -and $linux -and (Test-Path '/opt/mssql-tools18/bin/sqlcmd')) { $sqlcmd = Get-Command '/opt/mssql-tools18/bin/sqlcmd' }
+  if ($sqlServer -and $sqlcmd -and $linux) {
+    $sqlUser = "$($local['SQL_USER'])"
+    $env:SQLCMDPASSWORD = "$($local['SQL_PASSWORD'])"
+    $admin = "$(& $sqlcmd -S $sqlServer -U $sqlUser -C -l 5 -b -h -1 -W -Q "SET NOCOUNT ON; SELECT IS_SRVROLEMEMBER('sysadmin')" 2>$null)".Trim()
+    $ok = $LASTEXITCODE -eq 0
+    Remove-Item Env:SQLCMDPASSWORD
+    if (-not $ok) { Report FAIL 'local sql' "FRAMEWORK_DATABASE_RESOURCE does not answer to .env's SQL_USER with SQL authentication; start SQL Server (xperiflow's docker/mounted-app stack) or fix .env" }
+    elseif ($admin -ne '1') { Report FAIL 'local sql' ".env's SQL_USER $sqlUser is not a sysadmin; the import creates databases and remaps users (the Docker stack uses sa)" }
+    else { Report OK 'local sql' "answers with SQL authentication as $sqlUser, a sysadmin" }
+  } elseif ($sqlServer -and $sqlcmd) {
+    & $sqlcmd -S $sqlServer -E -l 5 -b -Q 'SELECT 1' *> $null
     if ($LASTEXITCODE -eq 0) { Report OK 'local sql' 'answers with Windows authentication' }
     else { Report FAIL 'local sql' 'FRAMEWORK_DATABASE_RESOURCE does not answer with Windows authentication (sqlcmd -E); start SQL Server or fix the .env value' }
   }

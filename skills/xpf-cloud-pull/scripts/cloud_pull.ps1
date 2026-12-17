@@ -15,6 +15,13 @@
   --dry-run among them, Kyber copies nothing itself. To redo only the copy after it fails, rerun with --skip-import.
   Run at the checkout's root with the pull's Python (-Python, default python). Exits 1 when the pull or the copy
   fails, after printing the step and its fix.
+  On Linux (-Platform auto picks by OS) the pull's import needs Windows authentication, so Kyber imports first:
+  linux_import.py acquires the bacpacs, backs up and drops the local DBs, imports them with the Linux sqlpackage over
+  SQL authentication (.env's SQL_USER, a sysadmin such as the Docker stack's sa) and runs the pull's remap, SIMPLE
+  recovery and warm-up with that login. Then the pull runs with --skip-import. The sqlpackage is -SqlPackage, else
+  $env:SQLPACKAGE, sqlpackage on PATH or ~/sqlpackage/sqlpackage; when the checkout has no bin/sqlpackage.exe, a link
+  to it is made there, because the pull looks for that file even with --skip-import. With --skip-import given, Kyber
+  imports nothing.
 
 .EXAMPLE
   & <skill>\scripts\cloud_pull.ps1 -Xperiflow C:\src\xperiflow -SourceEnv aistage-ais1 -ProjectIds 12,15
@@ -27,18 +34,18 @@ param(
   [Parameter(Mandatory)][string[]]$ProjectIds,
   [string]$Python = 'python',
   [string]$Map = (Join-Path $PSScriptRoot '../environments.json'),
-  [switch]$AllowNonWindows,
+  [ValidateSet('auto', 'windows', 'linux')][string]$Platform = 'auto',
+  [string]$SqlPackage,
   [Parameter(ValueFromRemainingArguments)][string[]]$PullArgs
 )
 $ErrorActionPreference = 'Continue'
 Import-Module (Join-Path $PSScriptRoot 'CloudPullDiscovery.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'CursorEgress.psm1') -Force
 
 function Report([string]$Level, [string]$What, [string]$Detail) { Write-Output ('{0,-4}  {1,-16} {2}' -f $Level, $What, $Detail) }
 function Stop([string]$What, [string]$Detail) { Report FAIL $What $Detail; exit 1 }
 
-if ($env:OS -ne 'Windows_NT' -and -not $AllowNonWindows) {
-  Stop 'windows' 'the pull runs on Windows only: sqlpackage.exe (the Windows build), Integrated Security for the import and the post-import SQL steps, and Windows services. On a Linux VM use os-bug-repro''s live environment tier for a Synapse or frontend bug, else its sim tier'
-}
+$linux = if ($Platform -eq 'auto') { $env:OS -ne 'Windows_NT' } else { $Platform -eq 'linux' }
 if (-not (Test-Path (Join-Path $Xperiflow 'environment/cloud_sync'))) { Stop 'xperiflow' "$Xperiflow has no environment/cloud_sync; check out a branch with the cloud pull" }
 if (-not (Test-Path (Join-Path $Xperiflow ".env.cloud.$SourceEnv"))) { Stop 'env file' "no .env.cloud.$SourceEnv in $Xperiflow; run cloud_pull_secrets.ps1 write first" }
 $plan = Get-CloudPullPlan -SourceEnv $SourceEnv -Map $Map
@@ -48,6 +55,21 @@ $ids = (@($ProjectIds) -join ',') -replace '\s', ''
 $passed = @($PullArgs | Where-Object { $_ })
 $own = @($passed | Where-Object { $_ -in '--skip-container-copy', '--copy-via-caller-vm' })
 $dry = $passed -contains '--dry-run'
+$kyberImports = $linux -and $passed -notcontains '--skip-import'
+
+if ($linux) {
+  $found = @($SqlPackage, $env:SQLPACKAGE, (Get-Command sqlpackage -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source, (Join-Path $HOME 'sqlpackage/sqlpackage')) |
+    Where-Object { $_ -and (Test-Path $_ -PathType Leaf) } | Select-Object -First 1
+  if (-not $found) { Stop 'sqlpackage' 'no Linux sqlpackage: pass -SqlPackage, set SQLPACKAGE, or unzip https://aka.ms/sqlpackage-linux to ~/sqlpackage (chmod +x ~/sqlpackage/sqlpackage)' }
+  $found = (Resolve-Path $found).Path
+  $bin = Join-Path $Xperiflow 'environment/cloud_sync/bin'
+  if (-not (Get-ChildItem $bin -Recurse -Filter 'sqlpackage.exe' -ErrorAction SilentlyContinue | Select-Object -First 1)) {
+    New-Item -ItemType Directory -Force $bin | Out-Null
+    New-Item -ItemType SymbolicLink -Path (Join-Path $bin 'sqlpackage.exe') -Target $found | Out-Null
+    Report OK 'sqlpackage' "linked $bin/sqlpackage.exe to $found, so the pull's preflight finds it instead of downloading the Windows build"
+  }
+  Report OK 'platform' "Linux: Kyber imports over SQL authentication with $found, then the pull runs with --skip-import"
+}
 
 $sasInfo = Resolve-CloudStorageSas -SourceEnv $SourceEnv
 if ($sasInfo.Sas) {
@@ -65,13 +87,39 @@ if ($sasInfo.Sas) {
 }
 
 $kyberCopies = $sasInfo.Sas -and -not $own
+$runbook = Join-Path $PSScriptRoot '../references/azure-access-setup.md'
+if ((Test-CursorCloudAgent) -and -not $dry) {
+  if (-not $linux -and $passed -notcontains '--skip-import') { Stop 'firewall' "on a Cursor cloud agent Kyber never adds a SQL firewall rule, and xperiflow's Windows import adds one in its [preflight]. Use -Platform linux (Kyber's SQL-auth import adds none) or --skip-import (runbook: $runbook)" }
+  if (-not $kyberCopies -and -not $own) { Stop 'firewall' "on a Cursor cloud agent Kyber never adds a storage network rule, and with no storage SAS for $SourceEnv the pull adds one. Set $(Get-CloudStorageSasVar $SourceEnv) or the kvaisqa2 secret $(Get-CloudStorageSasSecretName $SourceEnv), or pass --skip-container-copy (runbook: $runbook)" }
+}
 $pullCmd = @('-m', 'environment.cloud_sync.pull_from_cloud', '--source-env', $SourceEnv, '--project-ids', $ids) + $passed
 if ($own) { Report OK 'mode' "pull with $($own -join ' ') as given; Kyber copies no storage" }
 elseif ($kyberCopies) { $pullCmd += '--skip-container-copy'; Report OK 'mode' "pull the databases with --skip-container-copy, then copy the containers with the SAS from $($sasInfo.Source)" }
 else { Report OK 'mode' "no storage SAS for $SourceEnv ($(Get-CloudStorageSasVar $SourceEnv) or kvaisqa2 $(Get-CloudStorageSasSecretName $SourceEnv)); the pull copies storage itself" }
 
+if ($kyberImports) {
+  $importArgs = @('--xperiflow', $Xperiflow, '--source-env', $SourceEnv, '--project-ids', $ids, '--sqlpackage', $found)
+  for ($i = 0; $i -lt $passed.Count; $i++) {
+    if ($passed[$i] -in '--skip-shared-dbs', '--skip-datasources', '--force-export', '--dry-run') { $importArgs += $passed[$i] }
+    elseif ($passed[$i] -eq '--import-parallelism' -and $i + 1 -lt $passed.Count) { $importArgs += '--import-parallelism', $passed[$i + 1] }
+    elseif ($passed[$i] -like '--import-parallelism=*') { $importArgs += '--import-parallelism', ($passed[$i] -split '=', 2)[1] }
+  }
+  Push-Location $Xperiflow
+  try { & $Python (Join-Path $PSScriptRoot 'linux_import.py') @importArgs; $code = $LASTEXITCODE } finally { Pop-Location }
+  if ($code -ne 0) { Stop 'import' "linux_import.py exited $code (above); nothing after the import ran. Rerun after the fix: bacpacs already in environment/cloud_sync/work/bacpacs are reused" }
+  $pullCmd += '--skip-import'
+}
+
+$shadowed = Get-ShadowedLocalSettings (Join-Path $Xperiflow '.env')
+if ($shadowed.Count) { Report WARN 'local target' "the process environment sets $($shadowed.Keys -join ', ') to values other than .env's, and the pull's session would prefer them over .env; the pull gets .env's values (not shown)" }
+$saved = @{}
+foreach ($key in $shadowed.Keys) { $saved[$key] = [Environment]::GetEnvironmentVariable($key); [Environment]::SetEnvironmentVariable($key, $shadowed[$key]) }
 Push-Location $Xperiflow
-try { & $Python @pullCmd; $code = $LASTEXITCODE } finally { Pop-Location }
+try { & $Python @pullCmd; $code = $LASTEXITCODE }
+finally {
+  Pop-Location
+  foreach ($key in $saved.Keys) { [Environment]::SetEnvironmentVariable($key, $saved[$key]) }
+}
 if ($code -ne 0) { Stop 'pull' "pull_from_cloud exited $code; see its output above (the how-to's Pitfalls cover most failures). Kyber copied no storage" }
 Report OK 'pull' 'pull_from_cloud finished'
 if (-not $kyberCopies) { exit 0 }

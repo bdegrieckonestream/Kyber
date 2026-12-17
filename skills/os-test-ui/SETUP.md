@@ -33,7 +33,7 @@ The skill's author keeps a second copy in `ben-datasense-workflows` (`.cursor/sk
 | Tool | Version | Install | Check |
 | --- | --- | --- | --- |
 | Git | any recent | [git-scm.com](https://git-scm.com/download/win) | `git --version` |
-| Node | **24.x** (Synapse's `engines`) | nvm-windows: `nvm install 24`, `nvm use 24` (Synapse `docs/contributing/developer-onboarding.md` section 3) | `node --version` |
+| Node | **24.x** (Synapse's `engines`) | nvm-windows: `nvm install 24`, `nvm use 24` (Synapse `docs/contributing/developer-onboarding.md` section 3); Linux: nvm `nvm install 24` (`stack.sh` uses the newest `~/.nvm` v24) | `node --version` |
 | npm | 11.x (comes with Node 24) | | `npm --version` |
 | Python | **3.10 or later** | [python.org](https://www.python.org/downloads/windows/) or a conda env; tick "Add to PATH" | `python --version` must not open the Microsoft Store |
 | PowerShell | Windows PowerShell 5.1 (built in) or PowerShell 7 | | |
