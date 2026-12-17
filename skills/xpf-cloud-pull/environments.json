@@ -12,11 +12,11 @@
     },
     "aistage-ais1": {
       "kind": "qa",
-      "source": "Ben (2026-12-17): ai-stage counts as QA. Vault and secret names from onestream-python PR #710 and AIENG-32156 (the legacy kvaistage login is rejected there).",
-      "vault": "kv-cs-aistage-ais1",
+      "source": "Ben (2026-12-17): ai-stage counts as QA. Its SQL login is copied into kvaisqa2 (AISTAGE-AIS1-SQL-USER / -PASSWORD), where the cloud agents' service principal has secret get; the original is kv-cs-aistage-ais1 XPERIFLOW-SQL-USER / -PASSWORD (onestream-python PR #710, AIENG-32156), which discovery tries next and which needs Key Vault Secrets User. The legacy kvaistage login is rejected there. Its login (2026-12-17) confirmed the databases sqldb-ds-AIS1-framework and sqldb-ds-AIS1-datasources (also -routine-store, -shared-store and FOR_<id>), matching the conventions.",
+      "vault": "kvaisqa2",
       "secrets": {
-        "CLOUD_SQL_USER": "XPERIFLOW-SQL-USER",
-        "CLOUD_SQL_PASSWORD": "XPERIFLOW-SQL-PASSWORD"
+        "CLOUD_SQL_USER": "AISTAGE-AIS1-SQL-USER",
+        "CLOUD_SQL_PASSWORD": "AISTAGE-AIS1-SQL-PASSWORD"
       }
     },
     "xpfwtest": {

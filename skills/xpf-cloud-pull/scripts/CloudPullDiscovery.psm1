@@ -24,6 +24,7 @@
 
 $script:ValueKeys = 'CLOUD_SQL_SERVER', 'CLOUD_FRAMEWORK_DATABASE_SCHEMA', 'CLOUD_DATASOURCES_DATABASE_SCHEMA', 'CLOUD_SITE_NAME', 'CLOUD_STORAGE_ACCOUNT_NAME', 'CLOUD_AZURE_RESOURCE_GROUP', 'CLOUD_AZURE_SUBSCRIPTION_ID'
 $script:SecretKeys = 'CLOUD_SQL_USER', 'CLOUD_SQL_PASSWORD'
+$script:SasVault = 'kvaisqa2'
 $script:GraphUrl = 'https://management.azure.com/providers/Microsoft.ResourceGraph/resources?api-version=2022-10-01'
 
 function Get-CloudPullKeys { $script:ValueKeys + $script:SecretKeys }
@@ -235,7 +236,8 @@ function Read-VaultCandidate($Candidate, [switch]$Probe) {
     $e = "$($r.Err) $($r.Out)"
     $outcome = [pscustomobject]@{ Vault = $Candidate.Vault; Secret = $name; Kind = 'unreachable'; Scope = ''; ObjectId = '' }
     if ($e -match "(?i)oid=([0-9a-f-]{36})") { $outcome.ObjectId = $Matches[1] }
-    if ($e -match '(?i)ForbiddenByRbac|Caller is not authorized') {
+    if ($e -match '(?i)ForbiddenByFirewall|Client address is not authorized') { $outcome.Kind = 'firewall' }
+    elseif ($e -match '(?i)ForbiddenByRbac|Caller is not authorized') {
       $outcome.Kind = 'rbac'
       if ($e -match "(?i)Resource: '([^']+)'") { $outcome.Scope = ($Matches[1] -replace '(?i)/secrets/.*$', '' -replace '(?i)/resourcegroups/', '/resourceGroups/' -replace '(?i)/providers/microsoft\.keyvault/vaults/', '/providers/Microsoft.KeyVault/vaults/') }
     }
@@ -275,16 +277,19 @@ function Resolve-FromVault($Plan, [string]$Principal, [string]$Assignee, [switch
     }
     $outcomes += $r
   }
-  $said = @{ rbac = '403, no role'; policy = '403, no access policy'; nosecret = 'no secret'; unreachable = 'no such vault or no network' }
+  $said = @{ rbac = '403 ForbiddenByRbac, no role'; policy = '403, no access policy'; firewall = '403 ForbiddenByFirewall, IP not allowed'; nosecret = 'no secret'; unreachable = 'no such vault or no network' }
   $tried = ($outcomes | ForEach-Object { "$($_.Vault): $($said[$_.Kind])$(if ($_.Kind -eq 'nosecret') { " $($_.Secret)" })" }) -join '; '
   $fix = "set CLOUD_SQL_USER and CLOUD_SQL_PASSWORD as one Cursor secret pair for $($Plan.SourceEnv), or sign in as a human who can read the vault (az login --use-device-code, then run with -HumanLogin)"
   $denied = $outcomes | Where-Object { $_.Kind -in 'rbac', 'policy' } | Select-Object -First 1
   if ($denied -and $denied.Kind -eq 'rbac') {
     $scope = if ($denied.Scope) { $denied.Scope } else { "`$(az keyvault show --name $($denied.Vault) --query id -o tsv)" }
-    $Plan.Fails.Add(@("key vault $($denied.Vault)", "403 reading $($denied.Secret): $Principal has no role on $($denied.Vault) (an Azure RBAC vault). $fix; or an admin grants the Key Vault Secrets User role: $(Get-GrantCommand 'Key Vault Secrets User' $Assignee $scope) (tried: $tried; README.md, SQL login)"))
+    $Plan.Fails.Add(@("key vault $($denied.Vault)", "403 ForbiddenByRbac reading $($denied.Secret): the network let it through, but $Principal has no role on $($denied.Vault) (an Azure RBAC vault). $fix; or an Owner or User Access Administrator (the AIS cloud team; Contributor-level rights can't assign roles) grants Key Vault Secrets User: $(Get-GrantCommand 'Key Vault Secrets User' $Assignee $scope) (tried: $tried; README.md, Cloud agents: network and roles)"))
   } elseif ($denied) {
     $who = if ($denied.ObjectId) { "--object-id $($denied.ObjectId)" } else { "--object-id <object id of $Assignee>" }
     $Plan.Fails.Add(@("key vault $($denied.Vault)", "403 reading $($denied.Secret): $Principal has no secret Get permission on $($denied.Vault) (an access-policy vault). $fix; or an admin grants secret Get: az keyvault set-policy --name $($denied.Vault) $who --secret-permissions get (tried: $tried; README.md, SQL login)"))
+  } elseif ($outcomes | Where-Object Kind -eq 'firewall') {
+    $blocked = $outcomes | Where-Object Kind -eq 'firewall' | Select-Object -First 1
+    $Plan.Fails.Add(@("key vault $($blocked.Vault)", "403 ForbiddenByFirewall reading $($blocked.Secret): $($blocked.Vault)'s firewall doesn't allow this machine's egress IP (see the egress line). An admin with Contributor on the vault adds the IP's Cursor range to its firewall, or rerun from an allowlisted range; or $fix (tried: $tried; README.md, Cloud agents: network and roles)"))
   } elseif ($outcomes | Where-Object Kind -eq 'nosecret') {
     $first = $outcomes | Where-Object Kind -eq 'nosecret' | Select-Object -First 1
     $Plan.Fails.Add(@("key vault $($first.Vault)", "$($first.Vault) has no secret $($first.Secret) (tried: $tried); fix the secret names in environments.json, or $fix"))
@@ -323,6 +328,84 @@ function Get-SourceSummary($Plan) {
   ($groups.Keys | ForEach-Object { $l = if ($label[$_]) { $label[$_] } else { "from $_" }; "$l`: $($groups[$_] -join ', ')" }) -join '; '
 }
 
+function Get-CloudStorageSasVar([string]$SourceEnv) { 'CLOUD_STORAGE_SAS_' + ($SourceEnv.ToUpper() -replace '[^A-Z0-9]', '_') }
+
+function Get-CloudStorageSas([string]$SourceEnv) { "$([Environment]::GetEnvironmentVariable((Get-CloudStorageSasVar $SourceEnv)))".Trim().TrimStart('?') }
+
+function Get-CloudStorageSasSecretName([string]$SourceEnv) { 'CLOUD-STORAGE-SAS-' + ($SourceEnv.ToUpper() -replace '[^A-Z0-9]', '-') }
+
+function Resolve-CloudStorageSas {
+  <# The environment's storage SAS: CLOUD_STORAGE_SAS_<ENV> first, then with -Vault the secret CLOUD-STORAGE-SAS-<ENV>
+     in kvaisqa2 under the current az login (-IdOnly only checks it exists), else none, so azcopy uses OAuth.
+     Returns Sas, Source and Note (why the vault gave nothing); the value is never put in Source or Note. #>
+  param([Parameter(Mandatory)][string]$SourceEnv, [switch]$Vault, [switch]$IdOnly)
+  $fromEnv = Get-CloudStorageSas $SourceEnv
+  if ($fromEnv) { return [pscustomobject]@{ Sas = $fromEnv; Source = (Get-CloudStorageSasVar $SourceEnv); Note = '' } }
+  $none = [pscustomobject]@{ Sas = ''; Source = ''; Note = '' }
+  if (-not $Vault) { return $none }
+  $name = Get-CloudStorageSasSecretName $SourceEnv
+  $r = Invoke-Az keyvault secret show --vault-name $script:SasVault --name $name --query $(if ($IdOnly) { 'id' } else { 'value' }) -o tsv
+  if ($r.Ok -and $r.Out) { return [pscustomobject]@{ Sas = $(if ($IdOnly) { '<in vault>' } else { $r.Out.Trim().TrimStart('?') }); Source = "$script:SasVault/$name"; Note = '' } }
+  $e = "$($r.Err)"
+  $none.Note = switch -Regex ($e) {
+    'SecretNotFound' { "no secret $name in $script:SasVault"; break }
+    'ForbiddenByFirewall|Client address is not authorized' { "403 ForbiddenByFirewall reading $name from ${script:SasVault}: its firewall doesn't allow this machine's egress IP (see the egress line)"; break }
+    '(?i)forbidden|403|not authorized|secrets get permission' { "403 reading $name from ${script:SasVault}: this identity has no secret Get there (an access-policy vault; an admin runs az keyvault set-policy --name $script:SasVault --object-id <object id> --secret-permissions get)"; break }
+    default { "can't read $name from $script:SasVault ($(("$e" -split "`n")[0]))" }
+  }
+  $none
+}
+
+function Get-StorageFix([string]$Code, [string]$Account, [string]$Who) {
+  if ($Who -eq 'the SAS' -and $Code -eq 'AuthorizationPermissionMismatch') { return "403 AuthorizationPermissionMismatch: the SAS doesn't grant read and list on $Account; ask its owner for one with sp=rl" }
+  switch -Regex ($Code) {
+    'AuthorizationPermissionMismatch' { return "403 AuthorizationPermissionMismatch: the network let it through, but $Who has no data role on $Account. An Owner or User Access Administrator (the AIS cloud team; Contributor-level rights can't assign roles) grants Storage Blob Data Reader: $(Get-GrantCommand 'Storage Blob Data Reader' $Who "`$(az storage account show --name $Account --query id -o tsv)"). Or set a read/list SAS as CLOUD_STORAGE_SAS_<ENV>" }
+    'AuthorizationFailure' { return "403 AuthorizationFailure: $Account's network rules block this machine's egress IP (see the egress line). An admin with Contributor on the resource group adds the IP's Cursor range to the account's firewall, or rerun from an allowlisted range" }
+    'AuthenticationFailed' { return "403 AuthenticationFailed: $Account rejected the SAS (another account's token, a bad signature, or expired); ask its owner for a new read/list SAS" }
+    'AuthorizationResourceTypeMismatch|AuthorizationServiceMismatch|AuthorizationPermissionMismatchSas' { return "403 ${Code}: the SAS doesn't cover listing $Account's containers (it needs service b, resource types s, c and o, permissions r and l)" }
+    'unreachable' { return "can't reach $Account.blob.core.windows.net (DNS or network)" }
+    default { return "$Account refused the call ($Code)" }
+  }
+}
+
+function Invoke-BlobProbe([string]$Url) {
+  <# One container-list call. Returns 'ok' or the storage error code. Tests set STUB_BLOB_PROBE. #>
+  if ($env:STUB_BLOB_PROBE) { return $env:STUB_BLOB_PROBE }
+  try { $r = Invoke-WebRequest -Uri $Url -SkipHttpErrorCheck -TimeoutSec 20 -ErrorAction Stop } catch { return 'unreachable' }
+  if ($r.StatusCode -eq 200) { return 'ok' }
+  if ("$($r.Content)" -match '<Code>([^<]+)</Code>') { return $Matches[1] }
+  "HTTP $($r.StatusCode)"
+}
+
+function Test-CloudStorageSas {
+  <# A resolved SAS (Resolve-CloudStorageSas): its shape (sig, read and list, expiry) and, online, one container-list
+     call with an account SAS. Returns one @(level, what, detail) row naming only its Source, never the token. #>
+  param([Parameter(Mandatory)][string]$Sas, [Parameter(Mandatory)][string]$Source, [Parameter(Mandatory)][string]$Account, [switch]$Offline)
+  $q = @{}
+  foreach ($pair in $Sas -split '&') { $k, $v = $pair -split '=', 2; if ($k) { $q[$k] = [uri]::UnescapeDataString("$v") } }
+  if (-not $q.sig) { return , @('FAIL', 'storage sas', "$Source is not a SAS token (no sig=); it must hold only the query string of a SAS for $Account, not a URL or a key") }
+  if ("$($q.sp)" -notmatch 'r' -or "$($q.sp)" -notmatch 'l') { return , @('FAIL', 'storage sas', "$Source lacks read and list (sp=$($q.sp)); azcopy needs both to copy a container") }
+  $expiry = [datetime]::MinValue
+  if ($q.se -and [datetime]::TryParse($q.se, [cultureinfo]::InvariantCulture, [Globalization.DateTimeStyles]'AdjustToUniversal, AssumeUniversal', [ref]$expiry) -and $expiry -lt [datetime]::UtcNow) {
+    return , @('FAIL', 'storage sas', "$Source expired at $($q.se) UTC; ask $Account's owner for a new read/list SAS")
+  }
+  $until = if ($q.se) { ", valid until $($q.se) UTC" } else { '' }
+  if ($Offline) { return , @('OK', 'storage sas', "$Source is a read/list SAS$until (not probed: -Offline)") }
+  if (-not $q.srt) { return , @('OK', 'storage sas', "$Source is a container-scoped read/list SAS$until (value not shown); it can't list containers, so cloud_storage_copy.ps1 is its first real use") }
+  $code = Invoke-BlobProbe "https://$Account.blob.core.windows.net/?comp=list&maxresults=1&$Sas"
+  if ($code -eq 'ok') { return , @('OK', 'storage sas', "$Source lists $Account's containers$until (value not shown)") }
+  , @('FAIL', 'storage sas', "$Source on ${Account}: $(Get-StorageFix $code $Account 'the SAS')")
+}
+
+function Test-CloudStorageOAuth([string]$Account, [string]$Who) {
+  <# One container-list call as the signed-in identity (az --auth-mode login), the way azcopy's AZCLI fallback reads. #>
+  $r = Invoke-Az storage container list --account-name $Account --auth-mode login --num-results 1 --query '[].name' -o tsv
+  if ($r.Ok) { return , @('OK', 'storage access', "$Who can list $Account's containers with its own login (azcopy's OAuth fallback works)") }
+  $e = "$($r.Err) $($r.Out)"
+  $code = if ($e -match 'ErrorCode:\s*(\w+)') { $Matches[1] } elseif ($e -match '(AuthorizationPermissionMismatch|AuthorizationFailure|AuthenticationFailed)') { $Matches[1] } elseif ($e -match '(?i)getaddrinfo|resolve|Name or service not known') { 'unreachable' } else { ($e -split "`n")[0] }
+  , @('WARN', 'storage access', "$Who can't list $Account's containers: $(Get-StorageFix $code $Account $Who). Pull with --copy-via-caller-vm meanwhile (README.md, Cloud agents: network and roles)")
+}
+
 function Connect-CloudPullAzure {
   <# Signs in the service principal from AZURE_CLIENT_ID/SECRET/TENANT_ID when all three are set, else uses the
      existing az login. -HumanLogin prefers an existing (human) az login even when the service principal secrets
@@ -347,4 +430,4 @@ function Connect-CloudPullAzure {
   [pscustomobject]@{ Error = ''; Principal = $current; Assignee = $current; SignedInHere = $false } # pragma: allowlist secret
 }
 
-Export-ModuleMember -Function Get-CloudPullKeys, Get-CloudPullPlan, Complete-CloudPullPlan, Test-PlanNeedsAzure, Get-MissingValueKeys, Test-SecretsMissing, Get-SourceSummary, Connect-CloudPullAzure, Invoke-Az, Resolve-CloudHost
+Export-ModuleMember -Function Get-CloudPullKeys, Get-CloudPullPlan, Complete-CloudPullPlan, Test-PlanNeedsAzure, Get-MissingValueKeys, Test-SecretsMissing, Get-SourceSummary, Connect-CloudPullAzure, Invoke-Az, Resolve-CloudHost, Get-CloudStorageSasVar, Get-CloudStorageSas, Get-CloudStorageSasSecretName, Resolve-CloudStorageSas, Test-CloudStorageSas, Test-CloudStorageOAuth, Get-StorageFix

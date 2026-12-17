@@ -48,6 +48,13 @@ def main(args: list[str]) -> None:
         if mode == "missing":
             fail(f"ERROR: (ResourceGroupNotFound) Resource group '{rg}' could not be found.")
         print(rg if "name" in arg(args, "--query") else f"/subscriptions/{SUB}/resourceGroups/{rg}")
+    elif verb == "storage container":
+        mode = os.environ.get("STUB_AZ_STORAGE", "mismatch")
+        if mode == "mismatch":
+            fail("You do not have the required permissions needed to perform this operation.\nErrorCode:AuthorizationPermissionMismatch")
+        if mode == "network":
+            fail("This request is not authorized to perform this operation.\nErrorCode:AuthorizationFailure")
+        print("data")
     elif verb == "keyvault secret":
         vault, name = arg(args, "--vault-name"), arg(args, "--name")
         mode = json.loads(os.environ.get("STUB_AZ_VAULTS", "{}")).get(vault, "novault")
@@ -58,12 +65,20 @@ def main(args: list[str]) -> None:
                 f"Resource: '/subscriptions/{SUB}/resourcegroups/rg-vault/providers/microsoft.keyvault/vaults/{vault}/secrets/{name.lower()}'\n"
                 "Assignment: (not found)\nInner error: {\"code\": \"ForbiddenByRbac\"}"
             )
+        if mode == "firewall":
+            fail("ERROR: (Forbidden) Client address is not authorized and caller is not a trusted service.\nClient address: 3.41.214.90\nInner error: {\"code\": \"ForbiddenByFirewall\"}")
         if mode == "policy":
             fail(f"ERROR: (Forbidden) The user, group or application 'appid=x;oid={OID}' does not have secrets get permission on key vault '{vault};location=eastus'.")
         if mode == "missing":
             fail(f"ERROR: (SecretNotFound) A secret with (name/id) {name} was not found in this key vault.")
         if mode == "novault":
             fail(f"ERROR: Failed to resolve '{vault}.vault.azure.net'")
+        if name.startswith("CLOUD-STORAGE-SAS-"):
+            sas = os.environ.get("STUB_AZ_SAS", "")
+            if not sas:
+                fail(f"ERROR: (SecretNotFound) A secret with (name/id) {name} was not found in this key vault.")
+            print(sas if arg(args, "--query") == "value" else f"https://{vault}/secrets/{name}")
+            return
         print(f"value-of-{name}-{os.environ.get('STUB_AZ_SUFFIX', '')}" if arg(args, "--query") == "value" else f"https://{vault}/secrets/{name}")
     else:
         sys.exit(1)

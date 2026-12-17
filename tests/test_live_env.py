@@ -54,6 +54,8 @@ case "$1 $2" in
   "login --service-principal") exit 0 ;;
   "logout --username") exit 0 ;;
   "keyvault secret")
+    [ -n "$STUB_AZ_MISSING" ] && case "$*" in *"$STUB_AZ_MISSING"*) echo "ERROR: (SecretNotFound) A secret with (name/id) $STUB_AZ_MISSING was not found in this key vault." >&2; exit 1 ;; esac
+    [ "$STUB_AZ_VAULT" = firewall ] && { echo "ERROR: (Forbidden) Client address is not authorized and caller is not a trusted service. ForbiddenByFirewall" >&2; exit 1; }
     [ "$STUB_AZ_VAULT" = 403 ] && { echo "ERROR: (Forbidden) Caller is not authorized to perform action on resource. ForbiddenByRbac" >&2; exit 1; }
     case "$*" in *"--query value"*) echo "$STUB_AZ_SECRET" ;; *) echo "https://vault/secrets/XF-SYNAPSE-SECRET/abc" ;; esac
     exit 0 ;;
@@ -91,7 +93,7 @@ def env(tmp_path: Path) -> dict[str, str]:
     (bin_dir / "az").write_text(STUB_AZ)
     (bin_dir / "az").chmod(0o755)
     base = {k: v for k, v in os.environ.items() if not k.startswith(("AZURE_", "OIS_", "LIVE_ENV_"))}
-    base.update(PATH=f"{bin_dir}{os.pathsep}{base['PATH']}", STUB_AZ_LOG=str(tmp_path / "az.log"), STUB_AZ_SECRET=SECRET)
+    base.update(PATH=f"{bin_dir}{os.pathsep}{base['PATH']}", STUB_AZ_LOG=str(tmp_path / "az.log"), STUB_AZ_SECRET=SECRET, STUB_EGRESS_IP="3.41.220.95", STUB_CURSOR_IPS="offline")
     return base
 
 
@@ -246,9 +248,49 @@ def test_check_reads_vault_access_for_existence_only(tmp_path, env):
     result = live("check", make_synapse(tmp_path), map_file, dict(env, STUB_AZ_USER="dev@example.com"), environment="local")
     log = (tmp_path / "az.log").read_text()
     assert "--query id" in log and "--query value" not in log
-    assert lines(result, "OK", "XF-SYNAPSE-SECRET exists in kv-test") and lines(result, "FAIL", "backend")
+    assert lines(result, "OK", "falls back to kv-test/XF-SYNAPSE-SECRET") and lines(result, "FAIL", "backend")
     denied = live("check", make_synapse(tmp_path / "b"), map_file, dict(env, STUB_AZ_USER="dev@example.com", STUB_AZ_VAULT="403"), environment="local")
     assert denied.returncode == 1 and lines(denied, "FAIL", "Key Vault Secrets User on kv-test")
+
+
+@needs_pwsh
+def test_check_prints_the_egress_ip_and_flags_one_outside_the_allowlisted_blocks(tmp_path, map_file, env):
+    inside = live("check", make_synapse(tmp_path), map_file, dict(env, OIS_CLIENT_SECRET_ENVQ=SECRET), environment="envq")
+    assert lines(inside, "OK", "3.41.220.95 is in 3.41.220.64/26")
+    outside = live("check", make_synapse(tmp_path / "b"), map_file, dict(env, OIS_CLIENT_SECRET_ENVQ=SECRET, STUB_EGRESS_IP="3.41.221.4"), environment="envq")
+    assert lines(outside, "WARN", "3.41.221.4 is outside the allowlisted Cursor blocks")
+    offline = live("check", make_synapse(tmp_path / "c"), map_file, dict(env, OIS_CLIENT_SECRET_ENVQ=SECRET), "-Offline")
+    assert "3.41.220.95" not in offline.stdout
+
+
+@needs_pwsh
+def test_the_cursor_secret_is_the_primary_path_and_a_vault_firewall_403_says_so(tmp_path, map_file, env):
+    ok = live("check", make_synapse(tmp_path), map_file, dict(env, OIS_CLIENT_SECRET_ENVQ=SECRET), "-Offline")
+    assert lines(ok, "OK", "from the Cursor secret OIS_CLIENT_SECRET_ENVQ (the primary path")
+    blocked = live("setup", make_synapse(tmp_path / "b"), map_file, dict(env, STUB_AZ_USER="dev@example.com", STUB_AZ_VAULT="firewall"))
+    [line] = lines(blocked, "FAIL", "OIS client secret")
+    assert "ForbiddenByFirewall on kv-cust-envq" in line and "Set OIS_CLIENT_SECRET_ENVQ as a Cursor secret (the primary path)" in line
+    denied = live("setup", make_synapse(tmp_path / "c"), map_file, dict(env, STUB_AZ_USER="dev@example.com", STUB_AZ_VAULT="403"))
+    [line] = lines(denied, "FAIL", "OIS client secret")
+    assert "ForbiddenByRbac" in line and "Owner or User Access Administrator" in line and "scoped to the secret XF-SYNAPSE-SECRET" in line
+
+
+@needs_pwsh
+def test_the_vault_fallbacks_are_the_kvaisqa2_copy_then_the_environments_vault(tmp_path, env):
+    doc = dict(MAP, defaults=dict(MAP["defaults"], copyVault="kvaisqa2", copySecret="OIS-CLIENT-SECRET-{KEY}"))
+    map_file = tmp_path / "copy.json"
+    map_file.write_text(json.dumps(doc))
+    copy = live("setup", make_synapse(tmp_path / "a"), map_file, dict(env, STUB_AZ_USER="dev@example.com"))
+    assert copy.returncode == 0, copy.stdout
+    assert lines(copy, "OK", "from kvaisqa2/OIS-CLIENT-SECRET-ENVQ") and SECRET not in copy.stdout
+    assert "--vault-name kv-cust-envq" not in (tmp_path / "az.log").read_text()
+    own = live("setup", make_synapse(tmp_path / "b"), map_file, dict(env, STUB_AZ_USER="dev@example.com", STUB_AZ_MISSING="OIS-CLIENT-SECRET-ENVQ"))
+    assert own.returncode == 0, own.stdout
+    assert lines(own, "OK", "from kv-cust-envq/XF-SYNAPSE-SECRET")
+    env_var = live("check", make_synapse(tmp_path / "c"), map_file, dict(env, OIS_CLIENT_SECRET_ENVQ=SECRET), "-Offline")
+    assert lines(env_var, "OK", "from the Cursor secret OIS_CLIENT_SECRET_ENVQ")
+    offline = live("check", make_synapse(tmp_path / "d"), map_file, env, "-Offline")
+    assert "falls back to OIS-CLIENT-SECRET-ENVQ in kvaisqa2, then XF-SYNAPSE-SECRET in kv-cust-envq" in offline.stdout
 
 
 # start

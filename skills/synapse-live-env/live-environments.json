@@ -1,11 +1,13 @@
 {
-  "about": "Internal OneStream environments a local Synapse checkout may be pointed at (scripts/live_env.ps1 or live_env.sh). No secrets: the OIS client secret is read at setup time from OIS_CLIENT_SECRET_<KEY> in the machine's environment (a Cursor secret), else from the entry's vault. An entry needs only kind, site and instance; every other field falls back to defaults, where {site}, {instance} and {siteName} (the first label of site) are filled in. Only kind qa entries are used. appUniqueId may be null: live_env discover reads it from the platform after sign-in.",
+  "about": "Internal OneStream environments a local Synapse checkout may be pointed at (scripts/live_env.ps1 or live_env.sh). No secrets: the OIS client secret is read at setup time from OIS_CLIENT_SECRET_<KEY> in the machine's environment (a Cursor secret, the primary path), else from the copy in copyVault (copySecret, kvaisqa2 OIS-CLIENT-SECRET-<KEY>), else from the entry's own vault. An entry needs only kind, site and instance; every other field falls back to defaults, where {site}, {instance}, {siteName} (the first label of site) and {KEY} (the key upper-cased, non-alphanumerics as '-') are filled in. Only kind qa entries are used. appUniqueId may be null: live_env discover reads it from the platform after sign-in.",
   "defaults": {
     "siteOrigin": "https://{site}",
     "backendUrl": "https://{site}/xperiflow/{instance}",
     "oisWellKnown": "https://{site}/OneStreamIS/.well-known/openid-configuration",
     "oisClientId": "xperiflow.synapse",
     "oisScopes": "api://xperiflow/xperiflow.all email offline_access openid platform profile roles",
+    "copyVault": "kvaisqa2",
+    "copySecret": "OIS-CLIENT-SECRET-{KEY}",
     "vault": "kv-cust-{siteName}",
     "secret": "XF-SYNAPSE-SECRET",
     "application": "{instance}",
@@ -24,14 +26,15 @@
         "oisWellKnown: answers 200",
         "oisClientId: xperiflow.synapse exists (an unknown client goes to /home/error; this one goes to Account/Login)",
         "redirect: the local callback (localhost port 3000, path /api/auth/callback/ois) is accepted (a foreign host such as https://evil.example.com/cb goes to /home/error)",
-        "vault: kv-cust-aistage exists, in rg-os-aistage-core (the same pattern as kv-cust-wandb1 in rg-os-wandb1-core)"
+        "vault: kv-cust-aistage exists, in rg-os-aistage-core (the same pattern as kv-cust-wandb1 in rg-os-wandb1-core)",
+        "secret: XF-SYNAPSE-SECRET exists and is enabled in kv-cust-aistage (metadata read by an admin, 2026-12-17)",
+        "network: kv-cust-aistage and kvaisqa2 allow the Cursor cloud-agent blocks (2026-12-17)"
       ],
       "unverified": [
-        "secret: whether kv-cust-aistage holds XF-SYNAPSE-SECRET (the service principal gets ForbiddenByRbac before the lookup)",
         "application: Production comes from the text of AIENG-31821 (app Production on aistage ais1); live_env discover lists the user's authorized applications after sign-in",
         "appUniqueId: not known; live_env discover reads it after sign-in"
       ],
-      "todo": "Set OIS_CLIENT_SECRET_AISTAGE_AIS1 as a Cursor secret, or grant the cloud agents' service principal Key Vault Secrets User on kv-cust-aistage. After the first discover, commit the appUniqueId (it is not a secret)."
+      "todo": "Primary: set OIS_CLIENT_SECRET_AISTAGE_AIS1 as a Cursor secret. Fallback: kvaisqa2 OIS-CLIENT-SECRET-AISTAGE-AIS1 (the service principal has secret get there). kv-cust-aistage needs Key Vault Secrets User on XF-SYNAPSE-SECRET, which only an Owner or User Access Administrator can grant. After the first discover, commit the appUniqueId (it is not a secret)."
     },
     "wandb1-ais3": {
       "kind": "qa",
@@ -44,9 +47,10 @@
         "backendUrl: https://wandb1.onestreamtest.com/xperiflow/ais3/ answers 200 \"Welcome to the XperiFlow Engine (v5.0.0)\"",
         "oisWellKnown: answers 200",
         "oisClientId and redirect: Ben signs in through the local callback (localhost port 3000, path /api/auth/callback/ois)",
-        "vault: kv-cust-wandb1 in rg-os-wandb1-core, secret XF-SYNAPSE-SECRET (Ben reads it with his own az login)"
+        "vault: kv-cust-wandb1 in rg-os-wandb1-core, secret XF-SYNAPSE-SECRET (Ben reads it with his own az login)",
+        "network: kv-cust-wandb1 and kvaisqa2 allow the Cursor cloud-agent blocks (2026-12-17)"
       ],
-      "todo": "The cloud agents' service principal gets a 403 on kv-cust-wandb1: set OIS_CLIENT_SECRET_WANDB1_AIS3 as a Cursor secret, or grant it Key Vault Secrets User on kv-cust-wandb1."
+      "todo": "Primary: set OIS_CLIENT_SECRET_WANDB1_AIS3 as a Cursor secret. Fallback: kvaisqa2 OIS-CLIENT-SECRET-WANDB1-AIS3. kv-cust-wandb1 gives the service principal ForbiddenByRbac until an Owner or User Access Administrator grants Key Vault Secrets User on XF-SYNAPSE-SECRET."
     }
   }
 }

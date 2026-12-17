@@ -66,6 +66,30 @@ Admin-free ways around them:
 
 The preflight WARNs (it does not fail) when it can't confirm these rights, and names the option above, so an admin-free pull can still proceed.
 
+## Cloud agents: network and roles
+
+State on 2026-12-17. The step-by-step setup for another environment is in [references/azure-access-setup.md](references/azure-access-setup.md).
+
+- **Network: allowlisted.** Current Cursor cloud agents egress from four anyrun `/26` blocks published at <https://cursor.com/docs/ips.json>: `3.41.220.64/26`, `3.41.214.64/26`, `3.43.77.64/26` and `3.42.159.192/26` (kept in [`cursor-egress.json`](cursor-egress.json)). The blocks are allowed on both SQL servers (`sql-ds-aistage-ais1`, `sql-ds-aisqa2-ais2`), on storage `sgdsaisqa2ais2`, and on the vaults `kvaisqa2`, `kv-cust-aistage` and `kv-cust-wandb1`. The vaults also allow Cursor's 416 legacy `/32` addresses; SQL and storage, whose rule limits are lower, don't. `sgdsaistageais1` and `kv-cs-aistage-ais1` allow all networks. Both checks print this VM's egress IP and flag one outside the blocks.
+- **The SP's access, without role assignments.** The SP has secret `get` on `kvaisqa2`, which holds the copies agents read: `PRD1SQLUser` / `PRD1SQLPassword` (aisqa2), `AISTAGE-AIS1-SQL-USER` / `-PASSWORD`, `OIS-CLIENT-SECRET-AISTAGE-AIS1`, `OIS-CLIENT-SECRET-WANDB1-AIS3`, and the read/list SAS `CLOUD-STORAGE-SAS-AISTAGE-AIS1` / `-AISQA2-AIS2` (90 days, account key1). The copies go stale when a source secret rotates.
+- **Still blocked, and optional now:** Storage Blob Data Reader on both storage accounts, Key Vault Secrets User on `kv-cs-aistage-ais1`, and read on `XF-SYNAPSE-SECRET`. Each needs an Owner or User Access Administrator: the AI Ops roles exclude role-assignment writes.
+
+| Error | Means | Fix |
+|---|---|---|
+| SQL 40615 | the SQL firewall blocks the egress IP | the IP's Cursor block on the server (the egress line names it) |
+| SQL 18456 | past the firewall; the login is wrong | the login from the vault |
+| Storage 403 `AuthorizationPermissionMismatch` | network OK, no data role | the SAS, or Storage Blob Data Reader from an Owner or User Access Administrator |
+| Storage 403 `AuthorizationFailure` | the storage network rule blocks the IP | the block on the account |
+| Vault 403 `ForbiddenByRbac` | network OK, no RBAC role | the `kvaisqa2` copy, or Key Vault Secrets User from an Owner or User Access Administrator |
+| Vault 403 `ForbiddenByFirewall` | the vault firewall blocks the IP | the IP on the vault |
+
+## Storage SAS
+
+The storage SAS for an environment comes from, in order: `CLOUD_STORAGE_SAS_<ENV>` in the machine's environment (`<ENV>` upper-cased with `_`, such as `CLOUD_STORAGE_SAS_AISTAGE_AIS1`); then the secret `CLOUD-STORAGE-SAS-<ENV>` in `kvaisqa2`; then none, so azcopy uses the signed-in identity (OAuth). The value is never printed, logged or written.
+
+- `check_cloud_pull.ps1` checks the variable's shape (signature, read and list, expiry) and lists containers with an account SAS. For the vault secret it checks only that it exists, by id.
+- `scripts/cloud_storage_copy.ps1 -SourceEnv <env> -Container <name>[,<name>] -Destination <folder or URL>` copies containers with azcopy using the SAS, or OAuth when there is none, and masks the token in azcopy's output. xperiflow's pull mints its own SAS and doesn't read this one yet: use the script with `--skip-container-copy`, or to fetch blobs for inspection (on Linux too).
+
 ## The QA gate
 
 Kyber pulls only from QA or QA-internal environments, which hold no customer data. Before any Azure call, the scripts refuse:
@@ -137,4 +161,4 @@ An environment needs no entry. Add one (Kyber PR, reviewed like code) only to:
 - `values` pins a key over discovery. Everything there is committed: never a secret, never a subscription ID.
 - An entry that can't be used yet keeps a `todo` saying what is missing and whom to ask.
 
-Shipped entries: `aisqa2-ais2` and `aistage-ais1` (QA, with their vault hints); `xpfwtest` (named in the how-to, but not an `<env>-ais<N>` name, so discovery can't derive it); `stulab26-ais1` (refused until it is confirmed as QA).
+Shipped entries: `aisqa2-ais2` and `aistage-ais1` (QA, both with their SQL login in `kvaisqa2`; aistage's databases `sqldb-ds-AIS1-framework` and `-datasources` were confirmed by its login, so the conventions stand); `xpfwtest` (named in the how-to, but not an `<env>-ais<N>` name, so discovery can't derive it); `stulab26-ais1` (refused until it is confirmed as QA).

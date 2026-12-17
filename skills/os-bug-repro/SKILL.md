@@ -2,7 +2,7 @@
 name: os-bug-repro
 description: "Draft. Bring up a OneStream backend a bug can be reproduced on, on a laptop or a Cursor Cloud Agent VM, and capture the before and after screenshots of a Synapse UI bug. Real data first: for a Synapse or frontend bug, a local Synapse pointed at the ticket's internal environment's live backend (synapse-live-env, a person signs in once); for a bug that needs backend or data changes, the reporter's project pulled from a QA environment via xpf-cloud-pull onto the Docker Xperiflow stack; else that stack with a sim, and Synapse's hermetic fake XperiFlow only as a last resort. Use when fix-bug or diagnosing-bugs needs a feedback loop for a Synapse or Xperiflow bug, or when asked to reproduce a QA ticket on its project and environment."
 metadata:
-  kyber-version: "6"
+  kyber-version: "7"
   origin: kyber
 ---
 
@@ -44,7 +44,8 @@ Reproduce on the reporter's real project whenever you can. Real data and a real 
 
 - **No destructive actions on the live environment.** Read and navigate. Don't delete, retrain, publish or overwrite anything there. A repro that has to write asks the user first and uses a project made for the run (`kyber-repro-<jira key>`).
 - **Backend fixes can't be verified here.** The backend is the environment's deployed engine. When the fix lands in xperiflow, reproduce here, then verify the fix on the project or sim tier and say so.
-- **Fall back** to the project tier when the environment has no map entry, OIS sign-in can't happen (no person and no test account), or the OIS client secret has no source (`check` names the Cursor secret or the vault role); say which.
+- **Fall back** to the project tier when the environment has no map entry, OIS sign-in can't happen (no person and no test account), or the OIS client secret has no source: no `OIS_CLIENT_SECRET_<KEY>` Cursor secret and no readable `kvaisqa2` copy (`check` names which); say which.
+- **Azure access for cloud agents** (Cursor egress blocks, the `kvaisqa2` copies, what still needs an admin): [xpf-cloud-pull's runbook](../xpf-cloud-pull/references/azure-access-setup.md). The checks print the VM's egress IP and flag one outside the allowlisted blocks.
 
 **Project tier.** Run Kyber's [`xpf-cloud-pull`](../xpf-cloud-pull/SKILL.md) with `--source-env <AI environment>` and `--project-ids <id>`. Its step 3 preflight (`scripts/check_cloud_pull.ps1`) checks every prerequisite in the Confluence how-to and gives the fix for each gap; bring its `FAIL` and `ASK` lines to the user, with the how-to link, before the pull. Then it follows xperiflow's own skill, every check in its "Version check" and "Before the pull" sections included.
 
