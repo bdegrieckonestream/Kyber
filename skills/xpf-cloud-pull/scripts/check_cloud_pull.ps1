@@ -88,28 +88,41 @@ $mapFile = $Map
 $entry = if (Test-Path $mapFile) { (Get-Content $mapFile -Raw | ConvertFrom-Json).environments.$SourceEnv } else { $null }
 $mapReady = $false # pragma: allowlist secret
 $mapGap = ''
+$planned = @{}
+$vaultKeys = @()
+$sources = ''
 if (-not $entry) { Report ASK 'environment' "$SourceEnv has no entry in environments.json, so Kyber can't confirm it is a QA environment or read its secrets from Key Vault. Ask the user; an admin adds it (README.md, Adding an environment)" }
 elseif ($entry.kind -ne 'qa') { Report FAIL 'environment' "$SourceEnv is not marked kind: qa in environments.json; Kyber pulls only from QA environments. Ask the user" } # pragma: allowlist secret
 else {
-  $unsetMap = @($entry.values.PSObject.Properties | Where-Object { -not $_.Value } | ForEach-Object { $_.Name })
-  if (-not $entry.vault -or -not $entry.secrets) { $mapGap = 'no vault or secret names' }
-  elseif ($unsetMap) { $mapGap = "unset: $($unsetMap -join ', ')" }
-  if ($mapGap) { Report WARN 'environment' "QA, but its environments.json entry is unfinished ($mapGap). $($entry.todo)" }
-  else { $mapReady = $true; Report OK 'environment' "QA; secrets in vault $($entry.vault)" } # pragma: allowlist secret
+  $fromEnv = @()
+  foreach ($k in $required) {
+    $v = [Environment]::GetEnvironmentVariable($k)
+    if ($v) { $planned[$k] = $v; $fromEnv += $k } elseif ($entry.values.$k) { $planned[$k] = $entry.values.$k }
+  }
+  $vaultKeys = @($entry.secrets.PSObject.Properties | Where-Object { -not $planned.ContainsKey($_.Name) -and $_.Value })
+  $gap = @($required | Where-Object { -not $planned.ContainsKey($_) -and ($vaultKeys.Name -notcontains $_ -or -not $entry.vault) })
+  $sources = "from this machine's environment: $(if ($fromEnv) { $fromEnv -join ', ' } else { 'none' })$(if ($vaultKeys) { "; from vault $($entry.vault): $($vaultKeys.Name -join ', ')" })"
+  if ($fromEnv -contains 'CLOUD_SQL_SERVER' -and $entry.values.CLOUD_SQL_SERVER -and $planned['CLOUD_SQL_SERVER'] -ne $entry.values.CLOUD_SQL_SERVER) {
+    $mapGap = 'CLOUD_SQL_SERVER in the environment is another server'
+    Report FAIL 'environment' "CLOUD_SQL_SERVER in this machine's environment is not $SourceEnv's server in environments.json, so its CLOUD_* variables are for another environment. Run in the Cursor environment for $SourceEnv, or ask the user"
+  } elseif ($gap) {
+    $mapGap = "no value for: $($gap -join ', ')"
+    Report WARN 'environment' "QA, but $mapGap in this machine's environment or in environments.json. $($entry.todo) Set them as secrets in the Cursor environment for $SourceEnv (README.md, One Cursor environment per QA environment)"
+  } else { $mapReady = $true; Report OK 'environment' "QA; $sources" } # pragma: allowlist secret
 }
 $writer = 'cloud_pull_secrets.ps1 write'
 if (Test-Path $cloudFile) {
   $cloud = ReadEnv $cloudFile
   if ((Get-Content $cloudFile -TotalCount 1) -like '# Written by Kyber*') { Report WARN ".env.cloud.$SourceEnv" "left from an earlier Kyber pull; run cloud_pull_secrets.ps1 remove when this pull is done" }
   $missing = @($required | Where-Object { Unset $cloud $_ })
-  if ($missing -and $mapReady) { Report FAIL ".env.cloud.$SourceEnv" "missing or placeholder: $($missing -join ', '). Move the file aside and let $writer create it from environments.json and vault $($entry.vault)" }
+  if ($missing -and $mapReady) { Report FAIL ".env.cloud.$SourceEnv" "missing or placeholder: $($missing -join ', '). Move the file aside and let $writer create it ($sources)" }
   elseif ($missing) { Report FAIL ".env.cloud.$SourceEnv" "missing or placeholder: $($missing -join ', '); fill them from the template (how-to: How to invoke), or ask the user. Never paste a password into chat" }
   else { Report OK ".env.cloud.$SourceEnv" "all $($required.Count) keys set (values not shown)" }
 } elseif ($mapReady) {
-  foreach ($p in $entry.values.PSObject.Properties) { $cloud[$p.Name] = $p.Value }
-  Report OK ".env.cloud.$SourceEnv" "not present; $writer creates it from environments.json and vault $($entry.vault) before the pull, and remove deletes it after"
+  $cloud = $planned
+  Report OK ".env.cloud.$SourceEnv" "not present; $writer creates it before the pull ($sources; the rest from environments.json), and remove deletes it after"
 } elseif ($entry -and $entry.kind -eq 'qa') { # pragma: allowlist secret
-  Report FAIL ".env.cloud.$SourceEnv" "missing, and environments.json can't write it ($mapGap). Ask the user for the missing values, or an admin to finish the entry (README.md)"
+  Report FAIL ".env.cloud.$SourceEnv" "missing, and $writer can't write it ($mapGap). Set the missing CLOUD_* keys as Cursor environment secrets, ask the user, or ask an admin to finish the entry (README.md)"
 } else {
   Report FAIL ".env.cloud.$SourceEnv" "missing at $Xperiflow (gitignored), and environments.json has no entry to write it from. Create it from the template in the how-to's How to invoke section"
 }
@@ -144,8 +157,8 @@ if ($Offline) {
   else {
     Report OK 'az login' "signed in as $user"
     $sub = $cloud['CLOUD_AZURE_SUBSCRIPTION_ID']; $rg = $cloud['CLOUD_AZURE_RESOURCE_GROUP']; $account = $cloud['CLOUD_STORAGE_ACCOUNT_NAME']
-    if ($entry -and $entry.vault -and $entry.secrets) {
-      foreach ($p in $entry.secrets.PSObject.Properties) {
+    if ($entry -and $entry.vault -and $vaultKeys) {
+      foreach ($p in $vaultKeys) {
         $out = & az keyvault secret show --vault-name $entry.vault --name $p.Value --query id -o tsv 2>&1
         if ($LASTEXITCODE -eq 0) { Report OK "key vault $($entry.vault)" "$user already has read access to $($p.Value) (value not shown); no admin action needed" }
         elseif ("$out" -match '(?i)forbidden|403|not authorized|does not have secrets get permission|AuthorizationFailed') { Report FAIL "key vault $($entry.vault)" "403 on $($p.Value): ask an admin for the Key Vault Secrets User role on $($entry.vault) for $user (README.md, Access)" }

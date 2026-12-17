@@ -2,6 +2,13 @@
 
 One section per plugin release, one line per item bump. Plugin versions follow SemVer: major for a router or `config/schema.json` `schemaVersion` change, minor for a new or changed playbook or a new skill, patch for small skill fixes.
 
+## 0.18.4
+
+Cloud-pull values from the Cursor environment. Ben chose one Cursor environment per QA environment (aisqa2, ai-stage), each holding its own `CLOUD_*` values as Cursor secrets; the subscription ID is never committed.
+
+- skill `xpf-cloud-pull` v4 → v5: `cloud_pull_secrets.ps1 write` takes each `CLOUD_*` key from the machine's environment first, then `environments.json`, then the entry's Key Vault (SQL login only), and signs in to Azure only when the vault is needed. A null `CLOUD_AZURE_SUBSCRIPTION_ID` in the map no longer blocks when the variable is set. Both scripts stop when the environment's `CLOUD_SQL_SERVER` is not the entry's (variables for another environment). `check_cloud_pull.ps1` reports each key's source and checks vault access only for secrets not already set. aisqa2-ais2 and aistage-ais1 keep the subscription null, with a `todo` pointing at their Cursor environment. README documents which keys to set per Cursor environment (description updated).
+- Tests: environment-first precedence, a null map subscription finished by the environment, no vault read or sign-in when the SQL login is set, the another-environment guard, and that the shipped map never holds a subscription ID.
+
 ## 0.18.3
 
 ai-stage as a cloud-pull source. Ben chose to treat it as QA (`kind: qa`, no new kind): it is an internal `onestreamtest.com` test site.

@@ -82,12 +82,14 @@ def az_env(tmp_path: Path) -> dict[str, str]:
     bin_dir.mkdir()
     (bin_dir / "az").write_text(STUB_AZ)
     (bin_dir / "az").chmod(0o755)
-    env = {k: v for k, v in os.environ.items() if not k.startswith("AZURE_")}
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("AZURE_", "CLOUD_"))}
     env.update(PATH=f"{bin_dir}{os.pathsep}{env['PATH']}", STUB_AZ_LOG=str(tmp_path / "az.log"), STUB_AZ_USER="dev@example.com", STUB_AZ_SUFFIX=SECRET)
     return env
 
 
 def run(script: Path, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+    if env is None:
+        env = {k: v for k, v in os.environ.items() if k not in FULL_CLOUD}
     return subprocess.run([pwsh, "-NoProfile", "-File", str(script), *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", env=env, timeout=90)
 
 
@@ -140,8 +142,30 @@ def test_a_non_qa_environment_fails(tmp_path, map_file):
 
 def test_an_unfinished_entry_says_what_is_missing(tmp_path, map_file):
     result = check(checkout(tmp_path, None, env="half"), map_file, env_name="half")
-    assert lines(result, "WARN", "unset: CLOUD_AZURE_SUBSCRIPTION_ID") and "Fill the subscription." in result.stdout
+    assert lines(result, "WARN", "no value for: CLOUD_AZURE_SUBSCRIPTION_ID") and "Fill the subscription." in result.stdout
+    assert "Cursor environment for half" in result.stdout
     assert lines(result, "FAIL", "can't write it")
+
+
+def test_a_subscription_in_the_environment_finishes_a_null_map_entry(tmp_path, map_file, az_env):
+    az_env["CLOUD_AZURE_SUBSCRIPTION_ID"] = VALUES["CLOUD_AZURE_SUBSCRIPTION_ID"]
+    result = check(checkout(tmp_path, None, env="half"), map_file, env_name="half", env=az_env)
+    assert lines(result, "OK", "environment") and "from this machine's environment: CLOUD_AZURE_SUBSCRIPTION_ID" in result.stdout
+    assert "from vault kvx: CLOUD_SQL_USER, CLOUD_SQL_PASSWORD" in result.stdout
+    assert not lines(result, "FAIL", ".env.cloud")
+
+
+def test_the_check_skips_the_vault_for_a_login_set_in_the_environment(tmp_path, map_file, az_env):
+    az_env.update(CLOUD_SQL_USER="pull-user", CLOUD_SQL_PASSWORD=SECRET)
+    result = check(checkout(tmp_path, None), map_file, offline=False, env=az_env)  # pragma: allowlist secret
+    assert lines(result, "OK", "environment") and not lines(result, "", "key vault")
+    assert "keyvault" not in (tmp_path / "az.log").read_text() and SECRET not in result.stdout
+
+
+def test_environment_variables_for_another_environment_fail(tmp_path, map_file, az_env):
+    az_env["CLOUD_SQL_SERVER"] = "sql-ds-aistage-ais1.database.windows.net"
+    result = check(checkout(tmp_path, None), map_file, env=az_env)
+    assert result.returncode == 1 and lines(result, "FAIL", "environment") and "for another environment" in result.stdout
 
 
 def test_site_name_case_and_storage_account_name(tmp_path, map_file):
@@ -215,12 +239,44 @@ def test_write_on_a_missing_secret(tmp_path, map_file, az_env):
 
 @pytest.mark.parametrize(
     "env_name,message",
-    [("other", "has no entry in"), ("prod-env", "Kyber pulls only from QA environments"), ("xpfwtest", "unfinished"), ("half", "unset: CLOUD_AZURE_SUBSCRIPTION_ID")],
+    [("other", "has no entry in"), ("prod-env", "Kyber pulls only from QA environments"), ("xpfwtest", "has no value for CLOUD_SQL_SERVER"), ("half", "has no value for CLOUD_AZURE_SUBSCRIPTION_ID")],
 )
 def test_write_refuses_environments_it_cannot_serve(tmp_path, map_file, az_env, env_name, message):
     result = secrets("write", checkout(tmp_path, None, env=env_name), map_file, env_name, az_env)
     assert result.returncode == 1 and message in result.stdout
     assert not (tmp_path / "az.log").exists()
+
+
+def test_write_takes_the_subscription_from_the_environment_and_the_login_from_the_vault(tmp_path, map_file, az_env):
+    az_env["CLOUD_AZURE_SUBSCRIPTION_ID"] = "11111111-2222-3333-4444-555555555555"
+    repo = checkout(tmp_path, None, env="half")
+    result = secrets("write", repo, map_file, "half", az_env)
+    assert result.returncode == 0, result.stdout
+    assert "from the environment: CLOUD_AZURE_SUBSCRIPTION_ID" in result.stdout and "from the vault: CLOUD_SQL_USER, CLOUD_SQL_PASSWORD" in result.stdout
+    assert "11111111" not in result.stdout and SECRET not in result.stdout
+    written = (repo / ".env.cloud.half").read_text()
+    assert "CLOUD_AZURE_SUBSCRIPTION_ID=11111111-2222-3333-4444-555555555555" in written
+    assert f"CLOUD_SQL_USER=value-of-PRD1SQLUser-{SECRET}" in written
+
+
+def test_write_uses_every_key_set_in_the_environment_and_never_signs_in(tmp_path, map_file, az_env):
+    az_env.update(FULL_CLOUD, CLOUD_SITE_NAME="override.onestreamtest.com-AIS2", AZURE_CLIENT_ID="sp-id", AZURE_CLIENT_SECRET="x", AZURE_TENANT_ID="t")  # pragma: allowlist secret
+    repo = checkout(tmp_path, None)
+    result = secrets("write", repo, map_file, "aisqa2-ais2", az_env)
+    assert result.returncode == 0, result.stdout
+    assert "from the vault: none" in result.stdout and SECRET not in result.stdout
+    written = (repo / ".env.cloud.aisqa2-ais2").read_text()
+    assert f"CLOUD_SQL_PASSWORD={SECRET}" in written and "CLOUD_SITE_NAME=override.onestreamtest.com-AIS2" in written
+    assert not (tmp_path / "az.log").exists()
+    assert secrets("remove", repo, map_file, "aisqa2-ais2", az_env).returncode == 0 and not (tmp_path / "az.log").exists()
+
+
+def test_write_refuses_environment_variables_for_another_environment(tmp_path, map_file, az_env):
+    az_env.update(FULL_CLOUD, CLOUD_SQL_SERVER="sql-ds-aistage-ais1.database.windows.net")
+    repo = checkout(tmp_path, None)
+    result = secrets("write", repo, map_file, "aisqa2-ais2", az_env)
+    assert result.returncode == 1 and "for another environment" in result.stdout
+    assert not (repo / ".env.cloud.aisqa2-ais2").exists()
 
 
 def test_a_file_kyber_did_not_write_is_never_overwritten_or_removed(tmp_path, map_file, az_env):
@@ -241,5 +297,7 @@ def test_the_shipped_map_has_aisqa2_on_kvaisqa2_and_marks_the_rest():
     assert aistage["values"]["CLOUD_STORAGE_ACCOUNT_NAME"] == "sgds" + "aistage-ais1".replace("-", "")
     assert set(aistage["unverified"]) <= set(aistage["values"])
     for name, entry in shipped.items():
-        if name != "aisqa2-ais2":
-            assert entry.get("todo"), name
+        assert entry.get("todo"), name
+    for name in ("aisqa2-ais2", "aistage-ais1"):
+        assert shipped[name]["values"]["CLOUD_AZURE_SUBSCRIPTION_ID"] is None, "the subscription ID is never committed"
+        assert "Cursor environment" in shipped[name]["todo"]

@@ -6,7 +6,7 @@ Kyber's `xpf-cloud-pull` wrapper writes the gitignored `.env.cloud.<env>` that x
 
 1. The run takes the environment from the ticket (for example `aisqa2-ais2`).
 2. `scripts/check_cloud_pull.ps1` checks the machine (SKILL.md step 3).
-3. `scripts/cloud_pull_secrets.ps1 write` looks the environment up in [`environments.json`](environments.json). It stops when the entry is missing, unfinished, or not `kind: qa`. Then it signs in to Azure and reads the entry's secrets with `az keyvault secret show`, which is read-only. It writes `.env.cloud.<env>` from the non-secret values in the map plus the secrets, and prints key names only. <!-- pragma: allowlist secret -->
+3. `scripts/cloud_pull_secrets.ps1 write` looks the environment up in [`environments.json`](environments.json) and stops when the entry is missing or not `kind: qa`. It takes each of the nine `CLOUD_*` keys from the first place that has it: the machine's environment (a Cursor environment's secrets), then the entry's `values`, then, for the SQL login only, the entry's vault with `az keyvault secret show`, which is read-only. It signs in to Azure only when it needs the vault. It stops when a key has none of the three, and writes `.env.cloud.<env>` printing key names only. <!-- pragma: allowlist secret -->
 4. Xperiflow's own skill runs the pull.
 5. `scripts/cloud_pull_secrets.ps1 remove` deletes the file, but only if Kyber wrote it, and signs out the service principal if Kyber signed it in.
 
@@ -19,9 +19,21 @@ The pull itself is Windows-only (see SKILL.md), so the secrets step runs on the 
 
 `.env` is not written. The only `.env` key the how-to names, `FRAMEWORK_DATABASE_RESOURCE`, is the local SQL Server: machine-specific, not a secret, and checked by the preflight.
 
+## One Cursor environment per QA environment
+
+Ben's choice: each QA environment gets its own Cursor environment (one for aisqa2, one for ai-stage), and that Cursor environment holds the `CLOUD_*` values that must not be committed as secrets. The subscription ID is never committed: both shipped entries keep `CLOUD_AZURE_SUBSCRIPTION_ID` null, and the scripts take it from the environment.
+
+| Key | In the Cursor environment for aisqa2 / ai-stage |
+|---|---|
+| `CLOUD_AZURE_SUBSCRIPTION_ID` | Required. Ben has it. |
+| `CLOUD_SQL_USER`, `CLOUD_SQL_PASSWORD` | Optional. Set both, and the run reads no vault and needs no `az login` or service principal for the secrets step. Leave them out to read them from the entry's vault (`kvaisqa2`, `kv-cs-aistage-ais1`). |
+| `CLOUD_SQL_SERVER` and the other `values` keys | Optional. Set one only to override the map, for example once an `unverified` ai-stage value is checked in Azure. |
+
+A run on the aisqa2 Cursor environment must pull aisqa2. When the environment's `CLOUD_SQL_SERVER` is set and is not the entry's server, both scripts stop with `for another environment` instead of writing a file that mixes two environments. The map entry is still needed: it is what marks the environment `kind: qa`. <!-- pragma: allowlist secret -->
+
 ## Access: admin action only on a 403
 
-For aisqa2 nothing new is needed. Per the how-to, key vault `kvaisqa2` already holds the SQL login as secrets `PRD1SQLUser` and `PRD1SQLPassword`, shared by every aisqa2 instance, and developers read them with their own `az login`. `environments.json` maps those names, and no new vault or secret is created.
+This applies only when the SQL login comes from the vault, not from the Cursor environment. For aisqa2 nothing new is needed. Per the how-to, key vault `kvaisqa2` already holds the SQL login as secrets `PRD1SQLUser` and `PRD1SQLPassword`, shared by every aisqa2 instance, and developers read them with their own `az login`. `environments.json` maps those names, and no new vault or secret is created.
 
 aistage-ais1 is on a different vault. The new cloud infra keeps its SQL login in the per-instance vault `kv-cs-aistage-ais1`, as secrets `XPERIFLOW-SQL-USER` and `XPERIFLOW-SQL-PASSWORD` (onestream-python PR #710, AIENG-32156). The legacy `kvaistage` / `PRD1SQLUser` login is rejected there. Reading it needs `Key Vault Secrets User` on `kv-cs-aistage-ais1`, granted with the same commands below, using that vault's name. Whether Ben's `az login` already has it is untested.
 
@@ -78,9 +90,9 @@ Add an entry to `environments.json` (Kyber PR, reviewed like code):
 ```
 
 - `kind: qa` only for a QA or QA-internal environment, which holds no customer data. Kyber never pulls from any other. <!-- pragma: allowlist secret -->
-- Only the SQL login goes in Key Vault. Everything under `values` is committed and must not be a secret.
+- Only the SQL login goes in Key Vault. Everything under `values` is committed and must not be a secret. A value that may not be committed, such as the subscription ID, stays `null` and goes in the Cursor environment for that QA environment, with a `todo` saying so.
 - Reuse the environment's existing vault and secrets when it has them, as aisqa2 does. When it has none, create the two secrets in a vault the team owns. Key Vault names allow letters, digits and hyphens, so for example `<env>-cloud-sql-user` and `<env>-cloud-sql-password`.
-- An entry that can't be finished yet keeps a `todo` saying what is missing and whom to ask. The scripts stop on it with that text.
+- An entry that can't be finished yet keeps a `todo` saying what is missing and whom to ask. The scripts stop with that text only when the machine's environment doesn't supply the missing key either.
 - A value taken from a naming convention rather than a source goes in the entry's `unverified` list until someone checks it in Azure. The scripts don't read the list; it tells people what to confirm before the first pull.
 
-Open items in the shipped map: aisqa2-ais2's `CLOUD_AZURE_SUBSCRIPTION_ID` (in the how-to's template); aistage-ais1's `CLOUD_AZURE_SUBSCRIPTION_ID`, and its five convention-derived values (schemas, site name, storage account, resource group) plus whether its SQL server and storage account accept a public-IP firewall rule; `xpfwtest` and `stulab26-ais1` (named in the how-to as pull sources, with no values; `stulab26-ais1` is not confirmed as QA).
+Open items in the shipped map: `CLOUD_AZURE_SUBSCRIPTION_ID` for aisqa2-ais2 and aistage-ais1 goes in each one's Cursor environment, not the map; aistage-ais1's five convention-derived values (schemas, site name, storage account, resource group) plus whether its SQL server and storage account accept a public-IP firewall rule; `xpfwtest` and `stulab26-ais1` (named in the how-to as pull sources, with no values; `stulab26-ais1` is not confirmed as QA).
