@@ -1,0 +1,32 @@
+{
+  "about": "Cloud environments the Kyber cloud pull may read from. Non-secret values are committed here; the SQL login lives in each environment's Key Vault and is read at pull time by scripts/cloud_pull_secrets.ps1. Only entries marked as QA are pulled. See README.md for how to add one.",
+  "environments": {
+    "aisqa2-ais2": {
+      "kind": "qa",
+      "source": "Confluence how-to (XPF) How-to: Use xpf-cloud-pull skill, version 9, How to invoke",
+      "vault": "kvaisqa2",
+      "secrets": {
+        "CLOUD_SQL_USER": "PRD1SQLUser",
+        "CLOUD_SQL_PASSWORD": "PRD1SQLPassword"
+      },
+      "values": {
+        "CLOUD_SQL_SERVER": "sql-ds-aisqa2-ais2.database.windows.net",
+        "CLOUD_FRAMEWORK_DATABASE_SCHEMA": "sqldb-ds-AIS2-framework",
+        "CLOUD_DATASOURCES_DATABASE_SCHEMA": "sqldb-ds-AIS2-datasources",
+        "CLOUD_SITE_NAME": "aisqa2.onestreamtest.com-AIS2",
+        "CLOUD_STORAGE_ACCOUNT_NAME": "sgdsaisqa2ais2",
+        "CLOUD_AZURE_RESOURCE_GROUP": "rg-ds-aisqa2-AIS2",
+        "CLOUD_AZURE_SUBSCRIPTION_ID": null
+      },
+      "todo": "CLOUD_AZURE_SUBSCRIPTION_ID: copy it from the how-to's template (How to invoke)."
+    },
+    "xpfwtest": {
+      "kind": "qa",
+      "todo": "Named in the how-to as a pull source, with no values. Ask Ben for its vault, secret names and values, then fill this entry."
+    },
+    "stulab26-ais1": {
+      "kind": "unknown",
+      "todo": "Named in the how-to as a pull source. Ask Ben whether it is a QA environment and for its vault, secret names and values."
+    }
+  }
+}
