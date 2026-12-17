@@ -2,7 +2,7 @@
 name: xpf-cloud-pull
 description: "Pointer to xperiflow's own xpf-cloud-pull skill, which copies a cloud Xperiflow environment (framework DB, DataSources DB, chosen project DBs and their storage containers) to local SQL Server and storage with python -m environment.cloud_sync.pull_from_cloud. Use when someone wants a cloud project on their machine (pull an env or project down, import bacpacs from cloud, reproduce a cloud project locally, os-bug-repro's project tier), wants to check or set up its prerequisites, or hits its errors (sqlpackage NullReferenceException, azcopy 403 or 401, HYT00 after an import, .env.cloud.<env> missing keys). It checks the machine first, writes .env.cloud.<env> from a committed QA environments map and Key Vault (and deletes it after), then follows the skill in the xperiflow checkout."
 metadata:
-  kyber-version: "3"
+  kyber-version: "4"
   origin: kyber
 ---
 

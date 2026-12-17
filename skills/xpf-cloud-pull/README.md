@@ -23,6 +23,8 @@ The pull itself is Windows-only (see SKILL.md), so the secrets step runs on the 
 
 For aisqa2 nothing new is needed. Per the how-to, key vault `kvaisqa2` already holds the SQL login as secrets `PRD1SQLUser` and `PRD1SQLPassword`, shared by every aisqa2 instance, and developers read them with their own `az login`. `environments.json` maps those names, and no new vault or secret is created.
 
+aistage-ais1 is on a different vault. The new cloud infra keeps its SQL login in the per-instance vault `kv-cs-aistage-ais1`, as secrets `XPERIFLOW-SQL-USER` and `XPERIFLOW-SQL-PASSWORD` (onestream-python PR #710, AIENG-32156). The legacy `kvaistage` / `PRD1SQLUser` login is rejected there. Reading it needs `Key Vault Secrets User` on `kv-cs-aistage-ais1`, granted with the same commands below, using that vault's name. Whether Ben's `az login` already has it is untested.
+
 The preflight tells the two cases apart:
 
 - `OK key vault kvaisqa2 ... already has read access`: no admin action.
@@ -79,5 +81,6 @@ Add an entry to `environments.json` (Kyber PR, reviewed like code):
 - Only the SQL login goes in Key Vault. Everything under `values` is committed and must not be a secret.
 - Reuse the environment's existing vault and secrets when it has them, as aisqa2 does. When it has none, create the two secrets in a vault the team owns. Key Vault names allow letters, digits and hyphens, so for example `<env>-cloud-sql-user` and `<env>-cloud-sql-password`.
 - An entry that can't be finished yet keeps a `todo` saying what is missing and whom to ask. The scripts stop on it with that text.
+- A value taken from a naming convention rather than a source goes in the entry's `unverified` list until someone checks it in Azure. The scripts don't read the list; it tells people what to confirm before the first pull.
 
-Open items in the shipped map: aisqa2-ais2's `CLOUD_AZURE_SUBSCRIPTION_ID` (in the how-to's template); `xpfwtest` and `stulab26-ais1` (named in the how-to as pull sources, with no values; `stulab26-ais1` is not confirmed as QA).
+Open items in the shipped map: aisqa2-ais2's `CLOUD_AZURE_SUBSCRIPTION_ID` (in the how-to's template); aistage-ais1's `CLOUD_AZURE_SUBSCRIPTION_ID`, and its five convention-derived values (schemas, site name, storage account, resource group) plus whether its SQL server and storage account accept a public-IP firewall rule; `xpfwtest` and `stulab26-ais1` (named in the how-to as pull sources, with no values; `stulab26-ais1` is not confirmed as QA).

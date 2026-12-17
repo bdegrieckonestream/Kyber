@@ -235,6 +235,11 @@ def test_the_shipped_map_has_aisqa2_on_kvaisqa2_and_marks_the_rest():
     assert shipped["aisqa2-ais2"]["vault"] == "kvaisqa2"
     assert shipped["aisqa2-ais2"]["secrets"] == SECRET_NAMES
     assert shipped["aisqa2-ais2"]["kind"] == "qa"  # pragma: allowlist secret
+    aistage = shipped["aistage-ais1"]
+    assert aistage["kind"] == "qa" and aistage["vault"] == "kv-cs-aistage-ais1"
+    assert aistage["secrets"] == {"CLOUD_SQL_USER": "XPERIFLOW-SQL-USER", "CLOUD_SQL_PASSWORD": "XPERIFLOW-SQL-PASSWORD"}
+    assert aistage["values"]["CLOUD_STORAGE_ACCOUNT_NAME"] == "sgds" + "aistage-ais1".replace("-", "")
+    assert set(aistage["unverified"]) <= set(aistage["values"])
     for name, entry in shipped.items():
         if name != "aisqa2-ais2":
             assert entry.get("todo"), name
