@@ -22,7 +22,7 @@ param(
   [int]$Port,
   [string]$Backend = 'http://127.0.0.1:11177',
   [string]$Application = 'OneStream_AISDevelopment_v930', # pragma: allowlist secret
-  [string]$MainCheckout = $(if ($env:OS_TEST_UI_SYNAPSE) { $env:OS_TEST_UI_SYNAPSE } else { 'C:\dev\repos\ai-xperiflow\synapse' }),
+  [string]$MainCheckout = $(& (Join-Path $PSScriptRoot 'synapse_path.ps1')),
   [int]$TimeoutSeconds = 300
 )
 $ErrorActionPreference = 'Stop'

@@ -17,6 +17,7 @@
 .EXAMPLE
   & <kyber skills>\xpf-cloud-pull\scripts\check_cloud_pull.ps1 -Xperiflow C:\dev\repos\ai-xperiflow\xperiflow -SourceEnv aisqa2-ais2
 #>
+#Requires -Version 7
 param(
   [Parameter(Mandatory = $true)][string]$Xperiflow, # pragma: allowlist secret
   [Parameter(Mandatory = $true)][string]$SourceEnv, # pragma: allowlist secret
@@ -75,12 +76,15 @@ if ($linux) {
     if ($LASTEXITCODE -eq 0 -and $v) { Report OK 'sqlpackage' "$v at $sp" } else { Report FAIL 'sqlpackage' "$sp does not run (sqlpackage /version); unzip https://aka.ms/sqlpackage-linux again and chmod +x it" }
   } else { Report FAIL 'sqlpackage' 'no Linux sqlpackage (SQLPACKAGE, PATH or ~/sqlpackage/sqlpackage); unzip https://aka.ms/sqlpackage-linux to ~/sqlpackage and chmod +x ~/sqlpackage/sqlpackage' }
 } else {
-  $sqlpackage = Get-ChildItem -Path (Join-Path $Xperiflow 'bin') -Recurse -Filter 'sqlpackage*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+  # pull_from_cloud.py looks only in environment/cloud_sync/bin, and downloads an old build when it finds none there.
+  $binRel = 'environment/cloud_sync/bin'
+  $sqlpackage = Get-ChildItem -Path (Join-Path $Xperiflow $binRel) -Recurse -Filter 'sqlpackage*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
   if ($sqlpackage) {
-    $v = [version]($sqlpackage.VersionInfo.FileVersion -replace '[^\d.].*$', '')
-    if ($v -ge [version]'170.3.93.6') { Report OK 'sqlpackage' "$v in bin\" }
-    else { Report FAIL 'sqlpackage' "$v in bin\ fails on Import; put 170.3.93.6 or later from https://aka.ms/sqlpackage-windows in bin\ (how-to: Steps, [preflight])" }
-  } else { Report FAIL 'sqlpackage' 'none in bin\; the auto-download fetches 170.0.94.3, which fails on Import. Put 170.3.93.6 or later from https://aka.ms/sqlpackage-windows in bin\ first (how-to: Steps, [preflight])' }
+    $v = [version]$null
+    if (-not [version]::TryParse(("$($sqlpackage.VersionInfo.FileVersion)" -replace '[^\d.].*$', ''), [ref]$v)) { Report WARN 'sqlpackage' "$($sqlpackage.FullName) has no readable file version; it must be 170.3.93.6 or later (https://aka.ms/sqlpackage-windows)" }
+    elseif ($v -ge [version]'170.3.93.6') { Report OK 'sqlpackage' "$v in $binRel" }
+    else { Report FAIL 'sqlpackage' "$v in $binRel fails on Import; put 170.3.93.6 or later from https://aka.ms/sqlpackage-windows in $binRel (how-to: Steps, [preflight])" }
+  } else { Report FAIL 'sqlpackage' "none in $binRel; the auto-download fetches 170.0.94.3, which fails on Import. Unzip 170.3.93.6 or later from https://aka.ms/sqlpackage-windows into $binRel/sqlpackage first (how-to: Steps, [preflight])" }
 }
 if (Tool az) { Report OK 'az' 'Azure CLI on PATH' } else { Report FAIL 'az' 'not on PATH; install the Azure CLI (winget install Microsoft.AzureCLI), then az login' }
 if (Tool azcopy) { Report OK 'azcopy' 'on PATH' } else { Report WARN 'azcopy' 'not on PATH; [storage-copy] uses azcopy (or --copy-via-caller-vm); the how-to does not say whether the pull fetches it' }
@@ -179,7 +183,7 @@ if ($Offline) {
     if ($sub -and $rg) {
       $g = Invoke-Az group show --name $rg --subscription $sub --query name -o tsv
       if ($g.Ok) { Report OK 'resource group' "can read $rg; the [preflight] firewall and storage rules can run as $user" }
-      else { Report WARN 'resource group' "cannot read $rg as $user (no management-plane role), so the [preflight] SQL firewall rule and storage network rule can't be added by this identity. The cloud SQL server and storage block public IPs, so the pull needs a human with management rights to run those steps, or --copy-via-caller-vm for storage. Discovery and the SQL login do not need this (README.md, The pull's own Azure steps)" }
+      else { Report WARN 'resource group' "cannot read $rg as $user (no management-plane role), so the [preflight] SQL firewall rule and storage network rule can't be added by this identity. Where the cloud SQL server and storage block public IPs that no rule allows yet, the pull needs a human with management rights to run those steps, or --copy-via-caller-vm for storage. Discovery and the SQL login do not need this (README.md, The pull's own Azure steps)" }
     }
     $keys = if ($sub -and $rg -and $account) { & az storage account keys list --account-name $account --resource-group $rg --subscription $sub --query 'length(@)' -o tsv 2>$null }
     if ($keys) { Report OK 'storage access' "can list $account's keys, so the pull mints its own SAS tokens (keys not shown)" }

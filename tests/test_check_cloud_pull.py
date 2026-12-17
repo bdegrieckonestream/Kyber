@@ -220,13 +220,23 @@ def test_a_mapped_env_with_no_public_dns_warns_but_still_resolves(tmp_path, map_
     assert "CLOUD_SQL_SERVER=sql-ds-aisqa2-ais2.database.windows.net" in (repo / ".env.cloud.aisqa2-ais2").read_text()
 
 
-def test_a_private_endpoint_warns_the_pull_may_not_reach_it(tmp_path, map_file, az_env):
+def test_a_private_endpoint_warns_without_claiming_public_access_is_off(tmp_path, map_file, az_env):
+    dns(az_env, **{"sql-ds-qops1-ais1.database.windows.net": "privatelink", "sgdsqops1ais1.blob.core.windows.net": "privatelink"})
+    with_graph(tmp_path, az_env, [], {"kv-cs-qops1-ais1": "ok"})
+    result = secrets("write", checkout(tmp_path, None, env="qops1-ais1"), map_file, "qops1-ais1", az_env)
+    assert result.returncode == 0, result.stdout
+    sql = lines(result, "WARN", "cloud sql")
+    assert sql and "private endpoint" in sql[0] and "40615" in sql[0] and "47073" in sql[0] and "public access may be off" not in sql[0]
+    assert lines(result, "WARN", "cloud storage") and "--copy-via-caller-vm" in result.stdout
+
+
+def test_a_private_endpoint_on_a_resource_open_to_cloud_agents_is_ok(tmp_path, map_file, az_env):
     dns(az_env, **{"sql-ds-aisqa2-ais2.database.windows.net": "privatelink", "sgdsaisqa2ais2.blob.core.windows.net": "privatelink"})
     with_graph(tmp_path, az_env, [], {"kvaisqa2": "ok"})
-    result = secrets("write", checkout(tmp_path, None), map_file, "aisqa2-ais2", az_env)
-    assert result.returncode == 0, result.stdout
-    assert lines(result, "WARN", "cloud sql") and "private endpoint" in result.stdout
-    assert lines(result, "WARN", "cloud storage") and "--copy-via-caller-vm" in result.stdout
+    result = check(checkout(tmp_path, None), map_file, offline=False, env=az_env)  # pragma: allowlist secret
+    assert not lines(result, "WARN", "cloud sql") and not lines(result, "WARN", "cloud storage")
+    assert lines(result, "OK", "cloud sql") and "sql-ds-aisqa2-ais2" in result.stdout and "cursor-egress.json" in result.stdout
+    assert lines(result, "OK", "cloud storage")
 
 
 # Resource Graph as an optional upgrade
@@ -386,6 +396,20 @@ def test_site_name_case_and_storage_account_name(tmp_path, map_file):
     result = check(checkout(tmp_path, cloud), map_file)
     assert lines(result, "FAIL", "CLOUD_SITE_NAME") and "case-sensitive" in result.stdout
     assert lines(result, "WARN", "is not sgdsaisqa2ais2")
+
+
+def test_windows_sqlpackage_is_looked_for_where_the_pull_looks(tmp_path, map_file):
+    repo = checkout(tmp_path, FULL_CLOUD)
+    (repo / "bin").mkdir()
+    (repo / "bin" / "sqlpackage.exe").write_text("not where the pull looks")
+    result = check(repo, map_file, extra=["-Platform", "windows"])
+    assert lines(result, "FAIL", "sqlpackage") and "none in environment/cloud_sync/bin" in result.stdout
+
+    tool = repo / "environment" / "cloud_sync" / "bin" / "sqlpackage" / "sqlpackage.exe"
+    tool.parent.mkdir(parents=True)  # pragma: allowlist secret
+    tool.write_text("no version resource")
+    result = check(repo, map_file, extra=["-Platform", "windows"])
+    assert not lines(result, "FAIL", "sqlpackage") and lines(result, "WARN", "sqlpackage") and "no readable file version" in result.stdout
 
 
 def test_no_cloud_sync_stops_early(tmp_path, map_file):
@@ -764,6 +788,22 @@ def test_the_vault_sas_is_checked_by_id_and_read_only_by_the_copy(tmp_path, map_
     log = az_log(tmp_path)
     assert log.index("CLOUD-STORAGE-SAS-AISTAGE-AIS1 --query id") < log.index("CLOUD-STORAGE-SAS-AISTAGE-AIS1 --query value")
     assert len(azcopy_calls(tmp_path)) == 2 and "c2VjcmV0" not in result.stdout
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX conda layout and shell stubs")
+def test_without_python_the_pull_runs_with_the_pyxperiflow_conda_env(tmp_path, map_file, pull_env):
+    with_graph(tmp_path, pull_env, [], {"kvaisqa2": "ok"})
+    env_python = tmp_path / "conda" / "envs" / "pyxperiflow" / "bin" / "python"
+    env_python.parent.mkdir(parents=True)  # pragma: allowlist secret
+    env_python.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n')
+    env_python.chmod(0o755)
+    conda = tmp_path / "bin" / "conda"
+    conda.write_text(f"#!/bin/sh\necho '{json.dumps({'envs': [str(tmp_path / 'conda'), str(env_python.parent.parent)]})}'\n")
+    conda.chmod(0o755)
+    env = {k: v for k, v in pull_env.items() if not k.startswith("CONDA_")}
+    result = run(PULL, "-Xperiflow", str(pull_checkout(tmp_path)), "-SourceEnv", "aistage-ais1", "-ProjectIds", "12", "-Map", str(map_file), "-Platform", "windows", env=env)
+    assert result.returncode == 0, result.stdout
+    assert lines(result, "OK", "python") and str(env_python) in result.stdout and len(pull_calls(tmp_path)) == 1
 
 
 def test_a_failed_pull_copies_nothing(tmp_path, map_file, pull_env):

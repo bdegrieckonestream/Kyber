@@ -56,6 +56,17 @@ function Resolve-CloudHost {
   catch { [pscustomobject]@{ Resolves = $false; PrivateLink = $false } } # pragma: allowlist secret
 }
 
+function Get-PublicAccessNote([string]$Resource) {
+  <# The cursor-egress.json line that opens this resource's public network to cloud agents, or nothing. #>
+  $path = Join-Path $PSScriptRoot '../cursor-egress.json'
+  if (-not (Test-Path $path)) { return }
+  $doc = Get-Content $path -Raw | ConvertFrom-Json
+  $pattern = "(?i)(^|[^a-z0-9-])$([regex]::Escape($Resource))($|[^a-z0-9-])"
+  $line = @($doc.resources) | Where-Object { $_ -match $pattern } | Select-Object -First 1
+  if ($line) { return "$line allow the anyrun blocks" }
+  @($doc.openToAllNetworks) | Where-Object { $_ -match $pattern } | Select-Object -First 1
+}
+
 function Get-Tag($Tags, [string]$Name) {
   if (-not $Tags) { return '' }
   $p = $Tags.PSObject.Properties | Where-Object { $_.Name -eq $Name } | Select-Object -First 1
@@ -161,9 +172,18 @@ function Resolve-FromConventions($Plan) {
   Set-Discovered $Plan 'CLOUD_SITE_NAME' "$name.onestreamtest.com-$instU" 'convention'
 
   if (-not $Plan.QaBy -and $siteDns.Resolves) { $Plan.QaBy = "$siteHost resolves (internal onestreamtest.com)" }
-  if ($serverDns.PrivateLink) { $Plan.Warns.Add(@('cloud sql', "$serverHost is fronted by a private endpoint; public network access may be off, so the pull's firewall step may not reach it from a public IP. Pull from inside the environment's network, or ask the owner")) }
+  # A privatelink CNAME only says a private endpoint exists; public access can still be on, as cursor-egress.json records for the resources opened to cloud agents.
+  if ($serverDns.PrivateLink) {
+    $open = Get-PublicAccessNote "sql-ds-$name-$inst"
+    if ($open) { $Plan.Oks.Add(@('cloud sql', "$serverHost has a private endpoint, and its public network is also open: $open (cursor-egress.json). A 40615 at sign-in means this egress IP is outside it")) }
+    else { $Plan.Warns.Add(@('cloud sql', "$serverHost has a private endpoint (privatelink DNS). That alone doesn't mean public access is off; the first sign-in tells: 40615 is the firewall (a rule for this IP), 47073 is public access off (pull from inside the environment's network, or ask the owner)")) }
+  }
   $storeDns = Resolve-CloudHost "$storage.blob.core.windows.net"
-  if ($storeDns.PrivateLink) { $Plan.Warns.Add(@('cloud storage', "$storage is fronted by a private endpoint; public network access may be off. Use --copy-via-caller-vm, or pull from inside the environment's network")) }
+  if ($storeDns.PrivateLink) {
+    $open = Get-PublicAccessNote $storage
+    if ($open) { $Plan.Oks.Add(@('cloud storage', "$storage has a private endpoint, and its public network is also open: $open (cursor-egress.json)")) }
+    else { $Plan.Warns.Add(@('cloud storage', "$storage has a private endpoint (privatelink DNS); its public access may still be on. If a copy answers AuthorizationFailure, use --copy-via-caller-vm, or pull from inside the environment's network")) }
+  }
 
   if (-not $Plan.Values.Contains('CLOUD_AZURE_SUBSCRIPTION_ID')) {
     $subIds = @(Get-VisibleSubscription)

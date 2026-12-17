@@ -22,6 +22,7 @@
   & <skill>\scripts\cloud_pull_secrets.ps1 write  -Xperiflow C:\dev\repos\ai-xperiflow\xperiflow -SourceEnv aisqa2-ais2
   & <skill>\scripts\cloud_pull_secrets.ps1 remove -Xperiflow C:\dev\repos\ai-xperiflow\xperiflow -SourceEnv aisqa2-ais2
 #>
+#Requires -Version 7
 param(
   [Parameter(Mandatory = $true, Position = 0)][ValidateSet('write', 'remove')][string]$Action, # pragma: allowlist secret
   [Parameter(Mandatory = $true)][string]$Xperiflow, # pragma: allowlist secret

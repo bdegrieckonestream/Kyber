@@ -103,6 +103,12 @@ def live(action: str, repo: Path, map_file: Path | None, env: dict[str, str], *e
     return subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8", env=env, timeout=120)
 
 
+def fake_node(tmp_path: Path, version: str) -> None:
+    node = tmp_path / "bin" / "node"
+    node.write_text(f'#!/bin/sh\necho "{version}"\n')
+    node.chmod(0o755)
+
+
 def env_file(repo: Path) -> dict[str, str]:
     return dict(l.split("=", 1) for l in (repo / ".env.local").read_text().splitlines() if l and not l.startswith("#"))
 
@@ -304,6 +310,7 @@ def test_start_removes_every_variable_env_local_sets_from_the_process_and_clears
     dump = tmp_path / "npx-env.txt"
     (tmp_path / "bin" / "npx").write_text(f'#!/bin/sh\necho "$*" > {dump}.args\nenv > {dump}\n')
     (tmp_path / "bin" / "npx").chmod(0o755)
+    fake_node(tmp_path, "v24.11.0")
     injected = dict(env, OIS_CLIENT_SECRET="vm-injected", OIS_WELL_KNOWN="https://localhost:44387/x", BACKEND_URL="http://wrong", NEXTAUTH_URL="http://wrong", AZURE_STORAGE_CONNECTION_STRING="x", USE_DEV_AUTH="true", KEEP_ME="1")  # pragma: allowlist secret
     result = live("start", repo, None, injected, environment=None)
     assert result.returncode == 0, result.stdout
@@ -313,6 +320,22 @@ def test_start_removes_every_variable_env_local_sets_from_the_process_and_clears
     assert seen["KEEP_ME"] == "1"
     assert Path(f"{dump}.args").read_text().split() == ["next", "dev", "--experimental-https", "-p", "3000"]
     assert not (repo / ".next").exists()
+
+
+@needs_pwsh
+def test_start_refuses_a_node_other_than_24_and_check_warns_with_the_hint(tmp_path, map_file, env):
+    repo = make_synapse(tmp_path)
+    secret_env = dict(env, OIS_CLIENT_SECRET_ENVQ=SECRET)
+    assert live("setup", repo, map_file, secret_env).returncode == 0
+    (tmp_path / "bin" / "npx").write_text(f"#!/bin/sh\ntouch {tmp_path / 'npx-ran'}\n")
+    (tmp_path / "bin" / "npx").chmod(0o755)
+    fake_node(tmp_path, "v22.20.0")
+    result = live("start", repo, None, env, environment=None)
+    assert result.returncode == 1 and lines(result, "FAIL", "node") and "v22.20.0" in result.stdout and "Node 24" in result.stdout
+    assert "nvm" in result.stdout and "C:\\Program Files\\nodejs" in result.stdout
+    assert not (tmp_path / "npx-ran").exists()
+    check = live("check", repo, map_file, secret_env, "-Offline")
+    assert check.returncode == 0 and lines(check, "WARN", "node") and "start needs Node 24" in check.stdout
 
 
 @needs_pwsh

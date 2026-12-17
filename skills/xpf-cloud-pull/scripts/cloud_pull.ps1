@@ -13,7 +13,8 @@
   Without one: runs the pull as it is, and the pull copies storage itself (account-key SAS or OAuth).
   Arguments after the named ones go to the pull unchanged. With --skip-container-copy, --copy-via-caller-vm or
   --dry-run among them, Kyber copies nothing itself. To redo only the copy after it fails, rerun with --skip-import.
-  Run at the checkout's root with the pull's Python (-Python, default python). Exits 1 when the pull or the copy
+  Run at the checkout's root with the pull's Python: -Python, else the pyxperiflow conda env (the active one, else
+  the one `conda env list` names), else python on PATH. Exits 1 when the pull or the copy
   fails, after printing the step and its fix.
   On Linux (-Platform auto picks by OS) the pull's import needs Windows authentication, so Kyber imports first:
   linux_import.py acquires the bacpacs, backs up and drops the local DBs, imports them with the Linux sqlpackage over
@@ -29,11 +30,12 @@
 .EXAMPLE
   & <skill>\scripts\cloud_pull.ps1 -Xperiflow C:\src\xperiflow -SourceEnv aistage-ais1 -ProjectIds 12 --skip-import
 #>
+#Requires -Version 7
 param(
   [Parameter(Mandatory)][string]$Xperiflow,
   [Parameter(Mandatory)][string]$SourceEnv,
   [Parameter(Mandatory)][string[]]$ProjectIds,
-  [string]$Python = 'python',
+  [string]$Python,
   [string]$Map = (Join-Path $PSScriptRoot '../environments.json'),
   [ValidateSet('auto', 'windows', 'linux')][string]$Platform = 'auto',
   [string]$SqlPackage,
@@ -45,12 +47,28 @@ Import-Module (Join-Path $PSScriptRoot 'CursorEgress.psm1') -Force
 
 function Report([string]$Level, [string]$What, [string]$Detail) { Write-Output ('{0,-4}  {1,-16} {2}' -f $Level, $What, $Detail) }
 function Stop([string]$What, [string]$Detail) { Report FAIL $What $Detail; exit 1 }
+function Find-PyxperiflowPython {
+  # A conda env keeps its interpreter at the root on Windows and under bin/ elsewhere.
+  $rel = if ($env:OS -eq 'Windows_NT') { 'python.exe' } else { 'bin/python' }
+  $roots = @()
+  if ($env:CONDA_PREFIX -and (Split-Path $env:CONDA_PREFIX -Leaf) -eq 'pyxperiflow') { $roots += $env:CONDA_PREFIX }
+  $conda = @($env:CONDA_EXE, (Get-Command conda -ErrorAction SilentlyContinue | Select-Object -First 1).Source) | Where-Object { $_ -and (Test-Path $_ -PathType Leaf) } | Select-Object -First 1
+  if ($conda) {
+    try { $roots += @((& $conda env list --json 2>$null | Out-String | ConvertFrom-Json).envs | Where-Object { (Split-Path $_ -Leaf) -eq 'pyxperiflow' }) } catch { }
+  }
+  $roots | ForEach-Object { Join-Path $_ $rel } | Where-Object { Test-Path $_ -PathType Leaf } | Select-Object -First 1
+}
 
 $linux = if ($Platform -eq 'auto') { $env:OS -ne 'Windows_NT' } else { $Platform -eq 'linux' }
 if (-not (Test-Path (Join-Path $Xperiflow 'environment/cloud_sync'))) { Stop 'xperiflow' "$Xperiflow has no environment/cloud_sync; check out a branch with the cloud pull" }
 if (-not (Test-Path (Join-Path $Xperiflow ".env.cloud.$SourceEnv"))) { Stop 'env file' "no .env.cloud.$SourceEnv in $Xperiflow; run cloud_pull_secrets.ps1 write first" }
 $plan = Get-CloudPullPlan -SourceEnv $SourceEnv -Map $Map
 if ($plan.Refusal) { Stop 'environment' $plan.Refusal }
+if (-not $Python) {
+  $Python = Find-PyxperiflowPython
+  if ($Python) { Report OK 'python' "$Python (the pyxperiflow conda env)" }
+  else { $Python = 'python'; Report WARN 'python' 'no pyxperiflow conda env found (CONDA_PREFIX, conda env list); using python on PATH. Pass -Python with the env''s interpreter if the pull fails to import' }
+}
 
 $ids = (@($ProjectIds) -join ',') -replace '\s', ''
 $passed = @($PullArgs | Where-Object { $_ })

@@ -67,7 +67,7 @@ The skill only reads from GitHub. It posts one PR comment only when you ask for 
 
 The skill never edits or switches the branch of this checkout. It creates detached worktrees beside it (`<parent>\synapse-worktrees\<your user name>\pr-<N>` and `pr-<N>-base`) and reads this checkout's `.env` and `.npmrc` in place.
 
-1. **Clone** `DataSenseSoftware/synapse` to `C:\dev\repos\ai-xperiflow\synapse`. Somewhere else? Set `OS_TEST_UI_SYNAPSE` to its path (user environment variable, then restart Cursor), and the skill and `stack.ps1` use it.
+1. **Clone** `DataSenseSoftware/synapse` to `C:\dev\repos\ai-xperiflow\synapse`. A Cursor cloud agent's clone at `/agent/repos/synapse` (Linux) or `C:\agent\repos\synapse` (Windows) is found too. Somewhere else? Set `OS_TEST_UI_SYNAPSE` to its path (user environment variable, then restart Cursor), and the skill and `stack.ps1` use it (`scripts/synapse_path.ps1` picks the path).
 2. **`.env`:** `Copy-Item .env.example .env`. Nothing in it needs editing for this skill: each run writes a `.env.local` in the worktree with dev auth (`USE_DEV_AUTH=true`) and the engine URL, which override `.env`. <!-- pragma: allowlist secret -->
 3. **`.npmrc` for `@onestack/*`:** `az login`, then `npm run npmauth` in the checkout (Synapse `docs/contributing/developer-onboarding.md` section 5; the PAT fallback is in `.npmrc.example`).
 4. **Prove the feed once:** `npm ci` in the checkout. It must finish without `E401` or a 404 on `@onestack/...`.
@@ -88,7 +88,7 @@ Check: `(Invoke-RestMethod http://localhost:11177/tsf/v1/projects).data.datatabl
 
 ## Cursor
 
-- **Playwright MCP (required).** Settings > Tools & MCP: install the Playwright plugin, or add a server named `playwright` with command `npx` and args `@playwright/mcp@latest`. The skill uses it in step 7 (one look at the page to pick locators) and step 9 (optional exploration). It shows up as `user-playwright` or `plugin-playwright-playwright`; either works.
+- **Playwright MCP (required).** Settings > Tools & MCP: install the Playwright plugin, or add a server named `playwright` with command `npx` and args `@playwright/mcp@latest`. It opens the Chrome channel by default; on a machine without Chrome, add `--browser msedge` (Windows, where Edge is built in) or `--browser chromium` (Linux) to the args. The skill uses it in step 7 (one look at the page to pick locators) and step 9 (optional exploration). It shows up as `user-playwright` or `plugin-playwright-playwright`; either works.
 - **Atlassian MCP (optional).** When the PR names an `XF-` ticket, the skill quotes the ticket's expected results from Jira. Without the MCP, it still runs and those claims cap at "Needs human".
 - **Model and mode.** Agent mode. The run is long (45 to 90 minutes, mostly installs, route compiles, and replays); keep the Cursor window open.
 
