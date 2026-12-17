@@ -1,0 +1,350 @@
+<#
+.SYNOPSIS
+  Resolve the nine CLOUD_* values of one cloud Xperiflow environment, for check_cloud_pull.ps1 and
+  cloud_pull_secrets.ps1. Read-only in Azure; never returns a secret value in a message.
+
+.DESCRIPTION
+  The non-secret values need no Azure management-plane role (no Reader). Each key comes from the first source
+  that has it:
+    1. the process environment (a Cursor environment's secrets),
+    2. the entry's "values" in environments.json (optional overrides),
+    3. naming conventions (onestream-python AzureConventions) confirmed admin-free: DNS shows the SQL server,
+       storage account and the <env>.onestreamtest.com site exist, and the subscription is the one the signed-in
+       principal can see (or the one a Key Vault 403 leaks in its resource id),
+    4. the Azure management plane as an optional upgrade: one Resource Graph query corrects the convention values
+       and reads the VM tags xperiflow boots from, but only for whatever the principal already has Reader on,
+    5. for the SQL login only, Key Vault: the entry's vault and secret names, then kv-cs-<env>-<instance>, then
+       kv<env>, read under the signed-in identity (the service principal, or a human az login with -HumanLogin).
+  QA gate: an entry not marked kind: qa, a prd<N> instance, or a name that looks like production or a customer is
+  refused before any call. An environment with no entry is confirmed QA when <env>.onestreamtest.com resolves
+  (internal) or a SiteName tag is on onestreamtest.com; a SiteName on any other domain is refused.
+  A missing Azure role or vault policy is reported with the role, scope and the az command that grants it, but the
+  non-secret values do not depend on it.
+#>
+
+$script:ValueKeys = 'CLOUD_SQL_SERVER', 'CLOUD_FRAMEWORK_DATABASE_SCHEMA', 'CLOUD_DATASOURCES_DATABASE_SCHEMA', 'CLOUD_SITE_NAME', 'CLOUD_STORAGE_ACCOUNT_NAME', 'CLOUD_AZURE_RESOURCE_GROUP', 'CLOUD_AZURE_SUBSCRIPTION_ID'
+$script:SecretKeys = 'CLOUD_SQL_USER', 'CLOUD_SQL_PASSWORD'
+$script:GraphUrl = 'https://management.azure.com/providers/Microsoft.ResourceGraph/resources?api-version=2022-10-01'
+
+function Get-CloudPullKeys { $script:ValueKeys + $script:SecretKeys }
+
+function Invoke-Az {
+  # Not an advanced function: az's -o must reach az, not bind to -OutVariable.
+  $all = & az @args 2>&1
+  $ok = $LASTEXITCODE -eq 0
+  $out = (@($all | Where-Object { $_ -isnot [System.Management.Automation.ErrorRecord] } | ForEach-Object { "$_" }) -join "`n").Trim()
+  $err = (@($all | Where-Object { $_ -is [System.Management.Automation.ErrorRecord] } | ForEach-Object { "$_" }) -join ' ').Trim()
+  [pscustomobject]@{ Ok = $ok; Out = $out; Err = $err }
+}
+
+function Resolve-CloudHost {
+  <# DNS only (no Azure role). Returns Resolves and whether the name is fronted by a private endpoint.
+     Tests set STUB_DNS to a JSON map of host -> none|public|privatelink so the suite needs no network. #>
+  param([string]$Name)
+  if ($env:STUB_DNS) {
+    $kind = (($env:STUB_DNS | ConvertFrom-Json).PSObject.Properties | Where-Object Name -eq $Name | Select-Object -First 1).Value
+    if (-not $kind) { $kind = 'none' }
+    return [pscustomobject]@{ Resolves = ($kind -ne 'none'); PrivateLink = ($kind -eq 'privatelink') }
+  }
+  if (Get-Command Resolve-DnsName -ErrorAction SilentlyContinue) {
+    $r = Resolve-DnsName $Name -ErrorAction SilentlyContinue
+    if (-not $r) { return [pscustomobject]@{ Resolves = $false; PrivateLink = $false } } # pragma: allowlist secret
+    return [pscustomobject]@{ Resolves = $true; PrivateLink = [bool]($r | Where-Object { "$($_.NameHost)" -like '*privatelink*' }) } # pragma: allowlist secret
+  }
+  try { [System.Net.Dns]::GetHostEntry($Name) | Out-Null; [pscustomobject]@{ Resolves = $true; PrivateLink = $false } } # pragma: allowlist secret
+  catch { [pscustomobject]@{ Resolves = $false; PrivateLink = $false } } # pragma: allowlist secret
+}
+
+function Get-Tag($Tags, [string]$Name) {
+  if (-not $Tags) { return '' }
+  $p = $Tags.PSObject.Properties | Where-Object { $_.Name -eq $Name } | Select-Object -First 1
+  if ($p) { "$($p.Value)" } else { '' }
+}
+
+function Get-RgFromId([string]$Id) { if ($Id -match '(?i)/resourceGroups/([^/]+)') { $Matches[1] } else { '' } }
+
+function ConvertTo-SqlHost([string]$Value) {
+  $h = ($Value -replace '^(?i)tcp:', '') -replace ',\d+$', ''
+  if ($h -and $h -notmatch '\.') { $h = "$h.database.windows.net" }
+  $h
+}
+
+function Get-GrantCommand([string]$Role, [string]$Assignee, [string]$Scope) {
+  "az role assignment create --role `"$Role`" --assignee $Assignee --scope $Scope"
+}
+
+function Get-CloudPullPlan {
+  <# The plan before any call: the QA gate, values from the environment and the map, and what is still missing. #>
+  param([Parameter(Mandatory)][string]$SourceEnv, [string]$Map)
+  $entry = $null
+  if ($Map -and (Test-Path $Map)) { $entry = (Get-Content $Map -Raw | ConvertFrom-Json).environments.$SourceEnv }
+  $plan = [pscustomobject]@{
+    SourceEnv = $SourceEnv; Entry = $entry; Env = ''; Instance = ''
+    Values = [ordered]@{}; Sources = @{}; Refusal = ''; QaBy = ''; Confirmed = ''
+    Fails = New-Object System.Collections.Generic.List[object]; Warns = New-Object System.Collections.Generic.List[object]
+    Oks = New-Object System.Collections.Generic.List[object]; Vault = ''
+  }
+  if ($SourceEnv -match '^(?<env>[A-Za-z][A-Za-z0-9]*)-(?<inst>[A-Za-z]+\d+)$') { $plan.Env = $Matches.env.ToLower(); $plan.Instance = $Matches.inst.ToLower() }
+
+  if ($entry -and $entry.kind -ne 'qa') { # pragma: allowlist secret
+    $plan.Refusal = "$SourceEnv is marked kind: $($entry.kind) in environments.json. Kyber pulls only from QA environments; ask the user"; return $plan
+  }
+  if ($plan.Instance -match '^prd\d+$') { $plan.Refusal = "$SourceEnv is a prd instance (OneStream production). Kyber pulls only from QA environments; ask the user"; return $plan }
+  if (-not $entry) {
+    if (-not $plan.Env) { $plan.Refusal = "$SourceEnv is not an <env>-ais<N> name (for example aisqa2-ais2) and has no entry in environments.json. Take the exact environment from the ticket, or ask the user"; return $plan }
+    if ($plan.Env -match '(?i)prod|prd|cust|live') { $plan.Refusal = "$SourceEnv looks like a production or customer environment. Kyber pulls only from QA environments; ask the user"; return $plan }
+    if ($plan.Instance -notmatch '^ais\d+$') { $plan.Refusal = "$SourceEnv is not an AI Services instance (ais<N>) and has no entry in environments.json; ask the user"; return $plan }
+  } else { $plan.QaBy = 'environments.json kind: qa' }
+
+  foreach ($k in Get-CloudPullKeys) {
+    $v = [Environment]::GetEnvironmentVariable($k)
+    if ($v) { $plan.Values[$k] = $v; $plan.Sources[$k] = 'environment' }
+    elseif ($entry -and $entry.values.$k) { $plan.Values[$k] = $entry.values.$k; $plan.Sources[$k] = 'map' }
+  }
+  $envServer = [Environment]::GetEnvironmentVariable('CLOUD_SQL_SERVER')
+  if ($envServer) {
+    $mapServer = if ($entry) { $entry.values.CLOUD_SQL_SERVER } else { '' }
+    $token = "$($plan.Env)$($plan.Instance)"
+    $label = (($envServer -split '\.')[0].ToLower() -replace '[^a-z0-9]', '')
+    if (($mapServer -and $envServer -ne $mapServer) -or (-not $mapServer -and $plan.Env -and -not $label.Contains($token))) {
+      $plan.Refusal = "CLOUD_SQL_SERVER in this machine's environment is not $SourceEnv's server, so its CLOUD_* variables are for another environment. Run in the Cursor environment for $SourceEnv, or ask the user"
+    }
+  }
+  $plan
+}
+
+function Get-MissingValueKeys($Plan) { @($script:ValueKeys | Where-Object { -not $Plan.Values.Contains($_) }) }
+function Test-SecretsMissing($Plan) { [bool]@($script:SecretKeys | Where-Object { -not $Plan.Values.Contains($_) }) }
+function Test-PlanNeedsAzure($Plan) { -not $Plan.Refusal -and ((Get-MissingValueKeys $Plan) -or (Test-SecretsMissing $Plan) -or -not $Plan.QaBy) }
+
+function Set-Discovered($Plan, [string]$Key, [string]$Value, [string]$Source, [switch]$OverConvention) {
+  if (-not $Value) { return }
+  $has = $Plan.Values.Contains($Key)
+  if (-not $has -or ($OverConvention -and $Plan.Sources[$Key] -eq 'convention' -and $Plan.Values[$Key] -ne $Value)) {
+    $Plan.Values[$Key] = $Value; $Plan.Sources[$Key] = $Source
+  }
+}
+
+function Get-VisibleSubscription {
+  $subs = Invoke-Az account list --all --query "[?state=='Enabled'].id" -o tsv
+  @($subs.Out -split "`n" | Where-Object { $_ })
+}
+
+function Resolve-FromConventions($Plan) {
+  <# Admin-free: naming conventions, confirmed by DNS and the subscription the principal can see. No Reader needed. #>
+  $name = $Plan.Env; $inst = $Plan.Instance
+  if (-not $name) { $Plan.Fails.Add(@('discovery', "can't derive $($Plan.SourceEnv)'s resource names (not <env>-ais<N>); set the missing CLOUD_* keys in the Cursor environment or environments.json")); return }
+  $instU = $inst.ToUpper()
+  $serverHost = "sql-ds-$name-$inst.database.windows.net"
+  $siteHost = "$name.onestreamtest.com"
+  $storage = "sgds$name$inst"
+
+  $serverDns = Resolve-CloudHost $serverHost
+  $siteDns = Resolve-CloudHost $siteHost
+  if (-not $serverDns.Resolves -and -not $siteDns.Resolves) {
+    if (-not $Plan.QaBy) {
+      $Plan.Fails.Add(@('discovery', "no DNS for $serverHost or $siteHost, so $($Plan.SourceEnv) is not a deployed environment (or its name on the ticket is wrong), and nothing in environments.json confirms it is QA. Check the name with the user"))
+      return
+    }
+    $Plan.Confirmed = 'naming conventions (DNS unconfirmed; QA per environments.json)'
+    $Plan.Warns.Add(@('discovery', "no public DNS for $serverHost or ${siteHost}: $($Plan.SourceEnv) may be on a private network. The conventional names are unconfirmed and a public-IP pull may not reach it; pull from inside its network, or confirm the names with the owner"))
+  } else {
+    $Plan.Confirmed = 'naming conventions, confirmed by DNS (no management-plane role needed)'
+  }
+
+  Set-Discovered $Plan 'CLOUD_SQL_SERVER' $serverHost 'convention'
+  Set-Discovered $Plan 'CLOUD_AZURE_RESOURCE_GROUP' "rg-ds-$name-$instU" 'convention'
+  Set-Discovered $Plan 'CLOUD_FRAMEWORK_DATABASE_SCHEMA' "sqldb-ds-$instU-framework" 'convention'
+  Set-Discovered $Plan 'CLOUD_DATASOURCES_DATABASE_SCHEMA' "sqldb-ds-$instU-datasources" 'convention'
+  Set-Discovered $Plan 'CLOUD_STORAGE_ACCOUNT_NAME' $storage 'convention'
+  Set-Discovered $Plan 'CLOUD_SITE_NAME' "$name.onestreamtest.com-$instU" 'convention'
+
+  if (-not $Plan.QaBy -and $siteDns.Resolves) { $Plan.QaBy = "$siteHost resolves (internal onestreamtest.com)" }
+  if ($serverDns.PrivateLink) { $Plan.Warns.Add(@('cloud sql', "$serverHost is fronted by a private endpoint; public network access may be off, so the pull's firewall step may not reach it from a public IP. Pull from inside the environment's network, or ask the owner")) }
+  $storeDns = Resolve-CloudHost "$storage.blob.core.windows.net"
+  if ($storeDns.PrivateLink) { $Plan.Warns.Add(@('cloud storage', "$storage is fronted by a private endpoint; public network access may be off. Use --copy-via-caller-vm, or pull from inside the environment's network")) }
+
+  if (-not $Plan.Values.Contains('CLOUD_AZURE_SUBSCRIPTION_ID')) {
+    $subIds = @(Get-VisibleSubscription)
+    if ($subIds.Count -eq 1) { Set-Discovered $Plan 'CLOUD_AZURE_SUBSCRIPTION_ID' $subIds[0] 'azure (only visible subscription)' }
+  }
+}
+
+function Resolve-FromAzureUpgrade($Plan, [string]$Principal) {
+  <# Optional: one Resource Graph query corrects the convention values and reads the VM tags, for whatever the
+     principal already has Reader on. It never fails the run: with no Reader it returns nothing and conventions stand. #>
+  $name = $Plan.Env; $inst = $Plan.Instance
+  if (-not $name) { return }
+  $rg = "rg-ds-$name-$($inst.ToUpper())"; $server = "sql-ds-$name-$inst"; $storage = "sgds$name$inst"
+  $subIds = @(Get-VisibleSubscription)
+  if (-not $subIds) { return }
+  $query = "resources | where resourceGroup =~ '$rg' or name in~ ('$server', '$storage') or id contains '/servers/$server/' " +
+    "| where type in~ ('microsoft.sql/servers', 'microsoft.sql/servers/databases', 'microsoft.storage/storageaccounts', 'microsoft.compute/virtualmachinescalesets', 'microsoft.compute/virtualmachines') " +
+    "| project id, name, type, resourceGroup, subscriptionId, tags, fqdn = tostring(properties.fullyQualifiedDomainName)"
+  $body = @{ subscriptions = $subIds; query = $query; options = @{ resultFormat = 'objectArray'; '$top' = 1000 } } | ConvertTo-Json -Depth 5 -Compress
+  $tmp = [IO.Path]::GetTempFileName()
+  try {
+    [IO.File]::WriteAllText($tmp, $body)
+    $graph = Invoke-Az rest --method post --url $script:GraphUrl --body "@$tmp" --headers 'Content-Type=application/json' -o json
+  } finally { Remove-Item -Force $tmp -ErrorAction SilentlyContinue }
+  if (-not $graph.Ok) { return }
+  $rows = @(($graph.Out | ConvertFrom-Json).data)
+  $servers = @($rows | Where-Object { $_.type -eq 'microsoft.sql/servers' })
+  $sql = $servers | Where-Object { $_.name -eq $server } | Select-Object -First 1
+  if (-not $sql -and $servers.Count -eq 1) { $sql = $servers[0] }
+  if (-not $sql) { return }
+
+  $Plan.Confirmed = "confirmed in Azure (Reader as $Principal)"
+  $rgName = Get-RgFromId $sql.id
+  Set-Discovered $Plan 'CLOUD_AZURE_SUBSCRIPTION_ID' $sql.subscriptionId 'azure' -OverConvention
+  Set-Discovered $Plan 'CLOUD_AZURE_RESOURCE_GROUP' $rgName 'azure' -OverConvention
+  Set-Discovered $Plan 'CLOUD_SQL_SERVER' $(if ($sql.fqdn) { $sql.fqdn } else { "$($sql.name).database.windows.net" }) 'azure' -OverConvention
+
+  $tagged = @($rows | Where-Object { $_.type -like 'microsoft.compute/*' -and (Get-Tag $_.tags 'SiteName') -and (Get-RgFromId $_.id) -eq $rgName })
+  if (-not $tagged) { $tagged = @($rows | Where-Object { $_.type -like 'microsoft.compute/*' -and (Get-Tag $_.tags 'SiteName') }) }
+  $tags = if ($tagged) { $tagged[0].tags } else { $null }
+  $tagSource = if ($tagged) { "azure tags on $($tagged[0].name)" } else { '' }
+
+  $dbs = @($rows | Where-Object { $_.type -eq 'microsoft.sql/servers/databases' -and $_.id -match "(?i)/servers/$([regex]::Escape($sql.name))/databases/" } | ForEach-Object { ($_.name -split '/')[-1] })
+  foreach ($pair in @(@('CLOUD_FRAMEWORK_DATABASE_SCHEMA', 'framework_database_schema', 'framework'), @('CLOUD_DATASOURCES_DATABASE_SCHEMA', 'ais_datasources_database_schema', 'datasources'))) {
+    $tag = Get-Tag $tags $pair[1]
+    if ($tag) { Set-Discovered $Plan $pair[0] $tag $tagSource -OverConvention; continue }
+    $match = @($dbs | Where-Object { $_ -match "(?i)-$($pair[2])$" })
+    if ($match.Count -eq 1) { Set-Discovered $Plan $pair[0] $match[0] 'azure' -OverConvention }
+  }
+  $tagAccount = Get-Tag $tags 'ais_storage_account'
+  if ($tagAccount) { Set-Discovered $Plan 'CLOUD_STORAGE_ACCOUNT_NAME' $tagAccount $tagSource -OverConvention }
+  else { $acct = @($rows | Where-Object { $_.type -eq 'microsoft.storage/storageaccounts' -and (Get-RgFromId $_.id) -eq $rgName -and $_.name -like 'sgds*' }); if ($acct.Count -eq 1) { Set-Discovered $Plan 'CLOUD_STORAGE_ACCOUNT_NAME' $acct[0].name 'azure' -OverConvention } }
+
+  $site = Get-Tag $tags 'SiteName'
+  if ($site) {
+    Set-Discovered $Plan 'CLOUD_SITE_NAME' $site $tagSource -OverConvention
+    if ($site -notmatch '(?i)\.onestreamtest\.com-[a-z]+\d+$') {
+      $Plan.Refusal = "$($Plan.SourceEnv)'s SiteName tag in Azure is $site, which is not an internal onestreamtest.com site, so it may be a customer environment. Kyber pulls only from QA environments; ask the user"
+    } elseif ($Plan.QaBy -notmatch 'kind: qa') { $Plan.QaBy = "SiteName tag $site (internal onestreamtest.com)" }
+  }
+}
+
+function Read-VaultCandidate($Candidate, [switch]$Probe) {
+  $got = @{}
+  foreach ($k in $script:SecretKeys) {
+    $name = $Candidate.Secrets[$k]
+    $query = if ($Probe) { 'id' } else { 'value' }
+    $r = Invoke-Az keyvault secret show --vault-name $Candidate.Vault --name $name --query $query -o tsv
+    if ($r.Ok) { $got[$k] = $r.Out; continue }
+    $e = "$($r.Err) $($r.Out)"
+    $outcome = [pscustomobject]@{ Vault = $Candidate.Vault; Secret = $name; Kind = 'unreachable'; Scope = ''; ObjectId = '' }
+    if ($e -match "(?i)oid=([0-9a-f-]{36})") { $outcome.ObjectId = $Matches[1] }
+    if ($e -match '(?i)ForbiddenByRbac|Caller is not authorized') {
+      $outcome.Kind = 'rbac'
+      if ($e -match "(?i)Resource: '([^']+)'") { $outcome.Scope = ($Matches[1] -replace '(?i)/secrets/.*$', '' -replace '(?i)/resourcegroups/', '/resourceGroups/' -replace '(?i)/providers/microsoft\.keyvault/vaults/', '/providers/Microsoft.KeyVault/vaults/') }
+    }
+    elseif ($e -match '(?i)does not have secrets get permission|access polic') { $outcome.Kind = 'policy' }
+    elseif ($e -match '(?i)forbidden|403|AuthorizationFailed') { $outcome.Kind = 'rbac' }
+    elseif ($e -match '(?i)SecretNotFound') { $outcome.Kind = 'nosecret' }
+    return $outcome
+  }
+  $got
+}
+
+function Resolve-FromVault($Plan, [string]$Principal, [string]$Assignee, [switch]$Probe) {
+  $candidates = New-Object System.Collections.Generic.List[object]
+  if ($Plan.Entry -and $Plan.Entry.vault -and $Plan.Entry.secrets) {
+    $candidates.Add(@{ Vault = $Plan.Entry.vault; Secrets = @{ CLOUD_SQL_USER = $Plan.Entry.secrets.CLOUD_SQL_USER; CLOUD_SQL_PASSWORD = $Plan.Entry.secrets.CLOUD_SQL_PASSWORD } })
+  }
+  if ($Plan.Env) {
+    foreach ($c in @(@{ Vault = "kv-cs-$($Plan.Env)-$($Plan.Instance)"; Secrets = @{ CLOUD_SQL_USER = 'XPERIFLOW-SQL-USER'; CLOUD_SQL_PASSWORD = 'XPERIFLOW-SQL-PASSWORD' } },
+                     @{ Vault = "kv$($Plan.Env)"; Secrets = @{ CLOUD_SQL_USER = 'PRD1SQLUser'; CLOUD_SQL_PASSWORD = 'PRD1SQLPassword' } })) {
+      if (-not ($candidates | Where-Object { $_.Vault -eq $c.Vault })) { $candidates.Add($c) }
+    }
+  }
+  if (-not $candidates.Count) { $Plan.Fails.Add(@('key vault', "no vault to read the SQL login from: set CLOUD_SQL_USER and CLOUD_SQL_PASSWORD in the Cursor environment, or add vault and secrets to $($Plan.SourceEnv)'s entry")); return }
+  $outcomes = @()
+  foreach ($c in $candidates) {
+    $r = Read-VaultCandidate $c -Probe:$Probe
+    if ($r -is [hashtable]) {
+      foreach ($k in $script:SecretKeys) {
+        if (-not $Plan.Values.Contains($k)) {
+          $Plan.Values[$k] = if ($Probe) { "<from $($c.Vault)>" } else { $r[$k] }
+          $Plan.Sources[$k] = "vault $($c.Vault)"
+        }
+      }
+      $Plan.Vault = $c.Vault
+      $Plan.Oks.Add(@("key vault $($c.Vault)", "$Principal already has read access to $($c.Secrets.CLOUD_SQL_USER) and $($c.Secrets.CLOUD_SQL_PASSWORD) (values not shown); no admin action needed"))
+      return
+    }
+    $outcomes += $r
+  }
+  $said = @{ rbac = '403, no role'; policy = '403, no access policy'; nosecret = 'no secret'; unreachable = 'no such vault or no network' }
+  $tried = ($outcomes | ForEach-Object { "$($_.Vault): $($said[$_.Kind])$(if ($_.Kind -eq 'nosecret') { " $($_.Secret)" })" }) -join '; '
+  $fix = "set CLOUD_SQL_USER and CLOUD_SQL_PASSWORD as one Cursor secret pair for $($Plan.SourceEnv), or sign in as a human who can read the vault (az login --use-device-code, then run with -HumanLogin)"
+  $denied = $outcomes | Where-Object { $_.Kind -in 'rbac', 'policy' } | Select-Object -First 1
+  if ($denied -and $denied.Kind -eq 'rbac') {
+    $scope = if ($denied.Scope) { $denied.Scope } else { "`$(az keyvault show --name $($denied.Vault) --query id -o tsv)" }
+    $Plan.Fails.Add(@("key vault $($denied.Vault)", "403 reading $($denied.Secret): $Principal has no role on $($denied.Vault) (an Azure RBAC vault). $fix; or an admin grants the Key Vault Secrets User role: $(Get-GrantCommand 'Key Vault Secrets User' $Assignee $scope) (tried: $tried; README.md, SQL login)"))
+  } elseif ($denied) {
+    $who = if ($denied.ObjectId) { "--object-id $($denied.ObjectId)" } else { "--object-id <object id of $Assignee>" }
+    $Plan.Fails.Add(@("key vault $($denied.Vault)", "403 reading $($denied.Secret): $Principal has no secret Get permission on $($denied.Vault) (an access-policy vault). $fix; or an admin grants secret Get: az keyvault set-policy --name $($denied.Vault) $who --secret-permissions get (tried: $tried; README.md, SQL login)"))
+  } elseif ($outcomes | Where-Object Kind -eq 'nosecret') {
+    $first = $outcomes | Where-Object Kind -eq 'nosecret' | Select-Object -First 1
+    $Plan.Fails.Add(@("key vault $($first.Vault)", "$($first.Vault) has no secret $($first.Secret) (tried: $tried); fix the secret names in environments.json, or $fix"))
+  } else {
+    $Plan.Fails.Add(@('key vault', "cannot reach any vault for the SQL login (tried: $tried): wrong names, or no network. Add vault and secrets to $($Plan.SourceEnv)'s entry in environments.json, or $fix"))
+  }
+}
+
+function Complete-CloudPullPlan {
+  <# Non-secret values from conventions confirmed by DNS, then an optional Azure override, then the SQL login from
+     Key Vault. -Probe reads secret ids, not values. #>
+  param([Parameter(Mandatory)]$Plan, [Parameter(Mandatory)][string]$Principal, [Parameter(Mandatory)][string]$Assignee, [switch]$Probe)
+  if ($Plan.Refusal) { return $Plan }
+  if ((Get-MissingValueKeys $Plan) -or -not $Plan.QaBy) {
+    Resolve-FromConventions $Plan
+    if ($Plan.Fails.Count) { return $Plan }
+    Resolve-FromAzureUpgrade $Plan $Principal
+    if ($Plan.Refusal) { return $Plan }
+  }
+  if (-not $Plan.QaBy) {
+    $Plan.Refusal = "$($Plan.SourceEnv) has no entry in environments.json and nothing confirms it is a QA environment (no onestreamtest.com DNS, no SiteName tag). Ask the user; an admin can add it with kind: qa (README.md, environments.json: optional hints)"
+    return $Plan
+  }
+  if (Test-SecretsMissing $Plan) { Resolve-FromVault $Plan $Principal $Assignee -Probe:$Probe }
+  $Plan
+}
+
+function Get-SourceSummary($Plan) {
+  $groups = [ordered]@{}
+  foreach ($k in $Plan.Values.Keys) {
+    $s = $Plan.Sources[$k] -replace '^azure tags on .*', 'azure tags'
+    if (-not $groups.Contains($s)) { $groups[$s] = @() }
+    $groups[$s] += $k
+  }
+  $label = @{ environment = "from this machine's environment"; map = 'from environments.json'; convention = 'by naming convention'; azure = 'confirmed in Azure'; 'azure tags' = 'from VM tags in Azure'; 'azure (only visible subscription)' = 'the principal''s only subscription' }
+  ($groups.Keys | ForEach-Object { $l = if ($label[$_]) { $label[$_] } else { "from $_" }; "$l`: $($groups[$_] -join ', ')" }) -join '; '
+}
+
+function Connect-CloudPullAzure {
+  <# Signs in the service principal from AZURE_CLIENT_ID/SECRET/TENANT_ID when all three are set, else uses the
+     existing az login. -HumanLogin prefers an existing (human) az login even when the service principal secrets
+     are set, so Ben's own az login --use-device-code can read a vault the service principal can't. #>
+  param([switch]$OnlyIfSignedOut, [switch]$HumanLogin)
+  if (-not (Get-Command az -ErrorAction SilentlyContinue)) { return [pscustomobject]@{ Error = 'az is not on PATH; install the Azure CLI (winget install Microsoft.AzureCLI)' } }
+  $current = (Invoke-Az account show --query user.name -o tsv).Out
+  if ($HumanLogin) {
+    if (-not $current) { return [pscustomobject]@{ Error = '-HumanLogin needs an az login already in place: run az login --use-device-code as the human who can read the vault, then run again' } }
+    return [pscustomobject]@{ Error = ''; Principal = $current; Assignee = $current; SignedInHere = $false } # pragma: allowlist secret
+  }
+  $sp = $env:AZURE_CLIENT_ID -and $env:AZURE_CLIENT_SECRET -and $env:AZURE_TENANT_ID
+  if ($sp -and -not ($OnlyIfSignedOut -and $current)) {
+    $r = Invoke-Az login --service-principal --username $env:AZURE_CLIENT_ID --password $env:AZURE_CLIENT_SECRET --tenant $env:AZURE_TENANT_ID --allow-no-subscriptions --output none
+    if (-not $r.Ok) {
+      $said = (($r.Err -split "`n")[0]) -replace [regex]::Escape($env:AZURE_CLIENT_SECRET), '***'
+      return [pscustomobject]@{ Error = "the service principal AZURE_CLIENT_ID could not sign in to tenant AZURE_TENANT_ID; check the three AZURE_* secrets (az said: $said)" }
+    }
+    return [pscustomobject]@{ Error = ''; Principal = "service principal $env:AZURE_CLIENT_ID"; Assignee = $env:AZURE_CLIENT_ID; SignedInHere = $true } # pragma: allowlist secret
+  }
+  if (-not $current) { return [pscustomobject]@{ Error = 'not signed in, and AZURE_CLIENT_ID, AZURE_CLIENT_SECRET and AZURE_TENANT_ID are not all set. Run az login (or az login --use-device-code), or set the service principal secrets' } }
+  [pscustomobject]@{ Error = ''; Principal = $current; Assignee = $current; SignedInHere = $false } # pragma: allowlist secret
+}
+
+Export-ModuleMember -Function Get-CloudPullKeys, Get-CloudPullPlan, Complete-CloudPullPlan, Test-PlanNeedsAzure, Get-MissingValueKeys, Test-SecretsMissing, Get-SourceSummary, Connect-CloudPullAzure, Invoke-Az, Resolve-CloudHost

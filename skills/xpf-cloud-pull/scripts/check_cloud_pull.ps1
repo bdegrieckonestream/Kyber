@@ -8,10 +8,11 @@
   OK, WARN (the pull can go on; the line says the risk), FAIL (fix it first; the line gives the fix and the
   how-to section), ASK (only the user can answer), or SKIP. Exits 1 when any line is FAIL.
   -Offline skips the Azure, network and SQL checks (for a first look, or with no az login yet).
-  -Map is Kyber's environments map (default ..\environments.json): whether the environment is QA, its non-secret
-  values, and the vault and secret names cloud_pull_secrets.ps1 reads. Online, it signs in a service principal
-  from AZURE_CLIENT_ID, AZURE_CLIENT_SECRET and AZURE_TENANT_ID when no az login is in place, and tells
-  "already has read access" apart from a 403 that needs an admin.
+  The CLOUD_* values are resolved the way cloud_pull_secrets.ps1 writes them (CloudPullDiscovery.psm1): the
+  machine's environment, then the optional overrides in -Map (default ..\environments.json), then Azure discovery
+  and Key Vault. Online, it signs in a service principal from AZURE_CLIENT_ID, AZURE_CLIENT_SECRET and
+  AZURE_TENANT_ID when no az login is in place, runs the discovery, and checks read access to the SQL login's
+  secrets (ids only); every denial names the role or policy an admin must grant and the command for it.
 
 .EXAMPLE
   & <kyber skills>\xpf-cloud-pull\scripts\check_cloud_pull.ps1 -Xperiflow C:\dev\repos\ai-xperiflow\xperiflow -SourceEnv aisqa2-ais2
@@ -20,9 +21,11 @@ param(
   [Parameter(Mandatory = $true)][string]$Xperiflow, # pragma: allowlist secret
   [Parameter(Mandatory = $true)][string]$SourceEnv, # pragma: allowlist secret
   [switch]$Offline,
-  [string]$Map = (Join-Path $PSScriptRoot '../environments.json')
+  [string]$Map = (Join-Path $PSScriptRoot '../environments.json'),
+  [switch]$HumanLogin
 )
 $ErrorActionPreference = 'Continue'
+Import-Module (Join-Path $PSScriptRoot 'CloudPullDiscovery.psm1') -Force
 $howTo = 'https://datasensesoftware.atlassian.net/wiki/spaces/AIENG/pages/2908880901/XPF+How-to+Use+xpf-cloud-pull+skill'
 $script:failed = $false # pragma: allowlist secret
 function Report([string]$Level, [string]$What, [string]$Detail) {
@@ -72,7 +75,7 @@ if (Tool az) { Report OK 'az' 'Azure CLI on PATH' } else { Report FAIL 'az' 'not
 if (Tool azcopy) { Report OK 'azcopy' 'on PATH' } else { Report WARN 'azcopy' 'not on PATH; [storage-copy] uses azcopy (or --copy-via-caller-vm); the how-to does not say whether the pull fetches it' }
 if (Tool sqlcmd) { Report OK 'sqlcmd' 'on PATH (version and stamp queries)' } else { Report WARN 'sqlcmd' 'not on PATH; the how-to''s version, stamp and FKUseCaseID checks use it (or run them in SSMS)' }
 
-# .env (local) and .env.cloud.<env>
+# .env (local)
 $envFile = Join-Path $Xperiflow '.env'
 $sqlServer = ''
 if (Test-Path $envFile) {
@@ -81,50 +84,50 @@ if (Test-Path $envFile) {
   else { $sqlServer = $local['FRAMEWORK_DATABASE_RESOURCE']; Report OK '.env' 'FRAMEWORK_DATABASE_RESOURCE set (value not shown)' }
 } else { Report FAIL '.env' "no .env at $Xperiflow; the pull reads the local settings from it" }
 
+# The environment and its CLOUD_* values (QA gate, then discovery in Azure)
 $cloudFile = Join-Path $Xperiflow ".env.cloud.$SourceEnv"
-$cloud = @{}
-$required = 'CLOUD_SQL_SERVER', 'CLOUD_FRAMEWORK_DATABASE_SCHEMA', 'CLOUD_DATASOURCES_DATABASE_SCHEMA', 'CLOUD_SITE_NAME', 'CLOUD_SQL_USER', 'CLOUD_SQL_PASSWORD', 'CLOUD_STORAGE_ACCOUNT_NAME', 'CLOUD_AZURE_RESOURCE_GROUP', 'CLOUD_AZURE_SUBSCRIPTION_ID'
-$mapFile = $Map
-$entry = if (Test-Path $mapFile) { (Get-Content $mapFile -Raw | ConvertFrom-Json).environments.$SourceEnv } else { $null }
-$mapReady = $false # pragma: allowlist secret
-$mapGap = ''
-$planned = @{}
-$vaultKeys = @()
-$sources = ''
-if (-not $entry) { Report ASK 'environment' "$SourceEnv has no entry in environments.json, so Kyber can't confirm it is a QA environment or read its secrets from Key Vault. Ask the user; an admin adds it (README.md, Adding an environment)" }
-elseif ($entry.kind -ne 'qa') { Report FAIL 'environment' "$SourceEnv is not marked kind: qa in environments.json; Kyber pulls only from QA environments. Ask the user" } # pragma: allowlist secret
-else {
-  $fromEnv = @()
-  foreach ($k in $required) {
-    $v = [Environment]::GetEnvironmentVariable($k)
-    if ($v) { $planned[$k] = $v; $fromEnv += $k } elseif ($entry.values.$k) { $planned[$k] = $entry.values.$k }
-  }
-  $vaultKeys = @($entry.secrets.PSObject.Properties | Where-Object { -not $planned.ContainsKey($_.Name) -and $_.Value })
-  $gap = @($required | Where-Object { -not $planned.ContainsKey($_) -and ($vaultKeys.Name -notcontains $_ -or -not $entry.vault) })
-  $sources = "from this machine's environment: $(if ($fromEnv) { $fromEnv -join ', ' } else { 'none' })$(if ($vaultKeys) { "; from vault $($entry.vault): $($vaultKeys.Name -join ', ')" })"
-  if ($fromEnv -contains 'CLOUD_SQL_SERVER' -and $entry.values.CLOUD_SQL_SERVER -and $planned['CLOUD_SQL_SERVER'] -ne $entry.values.CLOUD_SQL_SERVER) {
-    $mapGap = 'CLOUD_SQL_SERVER in the environment is another server'
-    Report FAIL 'environment' "CLOUD_SQL_SERVER in this machine's environment is not $SourceEnv's server in environments.json, so its CLOUD_* variables are for another environment. Run in the Cursor environment for $SourceEnv, or ask the user"
-  } elseif ($gap) {
-    $mapGap = "no value for: $($gap -join ', ')"
-    Report WARN 'environment' "QA, but $mapGap in this machine's environment or in environments.json. $($entry.todo) Set them as secrets in the Cursor environment for $SourceEnv (README.md, One Cursor environment per QA environment)"
-  } else { $mapReady = $true; Report OK 'environment' "QA; $sources" } # pragma: allowlist secret
+$required = Get-CloudPullKeys
+$plan = Get-CloudPullPlan -SourceEnv $SourceEnv -Map $Map
+$user = ''; $signedInHere = $false # pragma: allowlist secret
+$fileOk = (Test-Path $cloudFile) -and -not @($required | Where-Object { Unset (ReadEnv $cloudFile) $_ })
+$needsAzure = (Test-PlanNeedsAzure $plan) -and -not ($fileOk -and $plan.QaBy)
+if (-not $Offline -and ((Tool az) -or $needsAzure)) {
+  $login = Connect-CloudPullAzure -OnlyIfSignedOut -HumanLogin:$HumanLogin
+  if ($login.Error) { Report FAIL 'az login' "$($login.Error) (how-to: Before you start)" }
+  else { $user = $login.Assignee; $principal = $login.Principal; $signedInHere = $login.SignedInHere; Report OK 'az login' "signed in as $($login.Principal)" }
 }
+$planReady = $false # pragma: allowlist secret
+if ($plan.Refusal) { Report FAIL 'environment' $plan.Refusal }
+elseif (-not $needsAzure) { $planReady = $true; Report OK 'environment' "$($plan.QaBy); $(Get-SourceSummary $plan)" } # pragma: allowlist secret
+elseif ($Offline) {
+  $pending = @(Get-MissingValueKeys $plan) + @(if (Test-SecretsMissing $plan) { 'CLOUD_SQL_USER', 'CLOUD_SQL_PASSWORD' })
+  $qa = if ($plan.QaBy) { $plan.QaBy } else { 'not in environments.json, so Azure must show it is QA (SiteName tag on onestreamtest.com)' }
+  Report WARN 'environment' "$qa; to discover in Azure: $($pending -join ', '). Run again without -Offline"
+} elseif ($user) {
+  $plan = Complete-CloudPullPlan -Plan $plan -Principal $principal -Assignee $user -Probe
+  foreach ($o in $plan.Oks) { Report OK $o[0] $o[1] }
+  foreach ($w in $plan.Warns) { Report WARN $w[0] $w[1] }
+  foreach ($f in $plan.Fails) { Report FAIL $f[0] $f[1] }
+  if ($plan.Refusal) { Report FAIL 'environment' $plan.Refusal }
+  elseif (-not $plan.Fails.Count) { $planReady = $true; Report OK 'environment' "$($plan.QaBy); $(Get-SourceSummary $plan)" } # pragma: allowlist secret
+}
+
 $writer = 'cloud_pull_secrets.ps1 write'
+$cloud = @{}
 if (Test-Path $cloudFile) {
   $cloud = ReadEnv $cloudFile
   if ((Get-Content $cloudFile -TotalCount 1) -like '# Written by Kyber*') { Report WARN ".env.cloud.$SourceEnv" "left from an earlier Kyber pull; run cloud_pull_secrets.ps1 remove when this pull is done" }
   $missing = @($required | Where-Object { Unset $cloud $_ })
-  if ($missing -and $mapReady) { Report FAIL ".env.cloud.$SourceEnv" "missing or placeholder: $($missing -join ', '). Move the file aside and let $writer create it ($sources)" }
+  if ($missing -and $planReady) { Report FAIL ".env.cloud.$SourceEnv" "missing or placeholder: $($missing -join ', '). Move the file aside and let $writer create it ($(Get-SourceSummary $plan))" }
   elseif ($missing) { Report FAIL ".env.cloud.$SourceEnv" "missing or placeholder: $($missing -join ', '); fill them from the template (how-to: How to invoke), or ask the user. Never paste a password into chat" }
   else { Report OK ".env.cloud.$SourceEnv" "all $($required.Count) keys set (values not shown)" }
-} elseif ($mapReady) {
-  $cloud = $planned
-  Report OK ".env.cloud.$SourceEnv" "not present; $writer creates it before the pull ($sources; the rest from environments.json), and remove deletes it after"
-} elseif ($entry -and $entry.kind -eq 'qa') { # pragma: allowlist secret
-  Report FAIL ".env.cloud.$SourceEnv" "missing, and $writer can't write it ($mapGap). Set the missing CLOUD_* keys as Cursor environment secrets, ask the user, or ask an admin to finish the entry (README.md)"
+} elseif ($planReady) {
+  foreach ($k in $plan.Values.Keys) { $cloud[$k] = $plan.Values[$k] }
+  Report OK ".env.cloud.$SourceEnv" "not present; $writer creates it before the pull, and remove deletes it after"
+} elseif ($Offline -and -not $plan.Refusal) {
+  Report SKIP ".env.cloud.$SourceEnv" "not present; whether $writer can write it depends on the Azure discovery above"
 } else {
-  Report FAIL ".env.cloud.$SourceEnv" "missing at $Xperiflow (gitignored), and environments.json has no entry to write it from. Create it from the template in the how-to's How to invoke section"
+  Report FAIL ".env.cloud.$SourceEnv" "missing, and $writer can't write it yet: fix the environment lines above, set the missing CLOUD_* keys as Cursor environment secrets, or ask the user"
 }
 if ($cloud['CLOUD_SITE_NAME'] -match '-([A-Za-z]+\d+)$' -and $Matches[1] -cne $Matches[1].ToUpper()) {
   Report FAIL 'CLOUD_SITE_NAME' "ends in lowercase -$($Matches[1]); it is case-sensitive (for example aisqa2.onestreamtest.com-AIS2) and a wrong case makes the container rewrites miss silently (how-to: Before you start)"
@@ -146,30 +149,12 @@ if ($drive -and $drive.Free) {
 if ($Offline) {
   Report SKIP 'azure, network, sql' '-Offline: run again without it before the pull'
 } else {
-  $signedInHere = $false # pragma: allowlist secret
-  $user = if (Tool az) { & az account show --query user.name -o tsv 2>$null } else { '' }
-  if (-not $user -and (Tool az) -and $env:AZURE_CLIENT_ID -and $env:AZURE_CLIENT_SECRET -and $env:AZURE_TENANT_ID) {
-    & az login --service-principal --username $env:AZURE_CLIENT_ID --password $env:AZURE_CLIENT_SECRET --tenant $env:AZURE_TENANT_ID --allow-no-subscriptions --output none *> $null
-    if ($LASTEXITCODE -eq 0) { $user = $env:AZURE_CLIENT_ID; $signedInHere = $true } # pragma: allowlist secret
-    else { Report FAIL 'az login' 'the service principal in AZURE_CLIENT_ID, AZURE_CLIENT_SECRET and AZURE_TENANT_ID could not sign in; check those secrets' }
-  }
-  if (-not $user) { Report FAIL 'az login' 'not signed in: run az login, or set AZURE_CLIENT_ID, AZURE_CLIENT_SECRET and AZURE_TENANT_ID for a service principal (how-to: Before you start)' }
-  else {
-    Report OK 'az login' "signed in as $user"
+  if ($user) {
     $sub = $cloud['CLOUD_AZURE_SUBSCRIPTION_ID']; $rg = $cloud['CLOUD_AZURE_RESOURCE_GROUP']; $account = $cloud['CLOUD_STORAGE_ACCOUNT_NAME']
-    if ($entry -and $entry.vault -and $vaultKeys) {
-      foreach ($p in $vaultKeys) {
-        $out = & az keyvault secret show --vault-name $entry.vault --name $p.Value --query id -o tsv 2>&1
-        if ($LASTEXITCODE -eq 0) { Report OK "key vault $($entry.vault)" "$user already has read access to $($p.Value) (value not shown); no admin action needed" }
-        elseif ("$out" -match '(?i)forbidden|403|not authorized|does not have secrets get permission|AuthorizationFailed') { Report FAIL "key vault $($entry.vault)" "403 on $($p.Value): ask an admin for the Key Vault Secrets User role on $($entry.vault) for $user (README.md, Access)" }
-        elseif ("$out" -match '(?i)SecretNotFound') { Report FAIL "key vault $($entry.vault)" "no secret $($p.Value); fix its name in environments.json or ask an admin" }
-        else { Report FAIL "key vault $($entry.vault)" "cannot reach the vault (wrong name in environments.json, or no network)" }
-      }
-    }
     if ($sub -and $rg) {
-      & az group show --name $rg --subscription $sub --query name -o tsv *> $null
-      if ($LASTEXITCODE -eq 0) { Report OK 'resource group' "can read $rg" }
-      else { Report FAIL 'resource group' "cannot read $rg in subscription $sub; the firewall and storage rules in [preflight] need rights there. Ask the environment owner; never grant yourself access" }
+      $g = Invoke-Az group show --name $rg --subscription $sub --query name -o tsv
+      if ($g.Ok) { Report OK 'resource group' "can read $rg; the [preflight] firewall and storage rules can run as $user" }
+      else { Report WARN 'resource group' "cannot read $rg as $user (no management-plane role), so the [preflight] SQL firewall rule and storage network rule can't be added by this identity. The cloud SQL server and storage block public IPs, so the pull needs a human with management rights to run those steps, or --copy-via-caller-vm for storage. Discovery and the SQL login do not need this (README.md, The pull's own Azure steps)" }
     }
     if ($sub -and $rg -and $account) {
       $keys = & az storage account keys list --account-name $account --resource-group $rg --subscription $sub --query 'length(@)' -o tsv 2>$null
@@ -177,7 +162,7 @@ if ($Offline) {
       else {
         $roles = & az role assignment list --assignee $user --include-inherited --scope "/subscriptions/$sub/resourceGroups/$rg/providers/Microsoft.Storage/storageAccounts/$account" --query '[].roleDefinitionName' -o tsv 2>$null
         if ($roles -match 'Storage Blob Data (Reader|Contributor|Owner)') { Report OK 'storage access' "Storage Blob Data role on $account" }
-        else { Report FAIL 'storage access' "cannot list $account's keys and no Storage Blob Data Reader on it; ask for that role, or pull with --copy-via-caller-vm (how-to: Before you start)" }
+        else { Report WARN 'storage access' "cannot list $account's keys and no Storage Blob Data role on it as $user; the pull mints SAS tokens from the keys. Pull with --copy-via-caller-vm, or a human with rights runs the storage copy (README.md, The pull's own Azure steps)" }
       }
     }
   }
