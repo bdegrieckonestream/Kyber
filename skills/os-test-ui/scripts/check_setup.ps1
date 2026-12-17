@@ -11,11 +11,12 @@
   & <skill folder>\scripts\check_setup.ps1 -Synapse D:\src\synapse -Engine http://localhost:11177 # pragma: allowlist secret
 #>
 param(
-  [string]$Synapse = $(if ($env:OS_TEST_UI_SYNAPSE) { $env:OS_TEST_UI_SYNAPSE } else { 'C:\dev\repos\ai-xperiflow\synapse' }),
+  [string]$Synapse,
   [string]$Engine = 'http://localhost:11177', # pragma: allowlist secret
   [string]$Repo = 'DataSenseSoftware/synapse'
 )
 $ErrorActionPreference = 'Continue'
+if (-not $Synapse) { $Synapse = & (Join-Path $PSScriptRoot 'synapse_path.ps1') }
 $script:failed = $false # pragma: allowlist secret
 function Report([string]$Level, [string]$What, [string]$Detail) {
   if ($Level -eq 'FAIL') { $script:failed = $true } # pragma: allowlist secret
@@ -66,7 +67,7 @@ if (Test-Path "$Synapse/package.json") {
   if (Test-Path "$Synapse/.npmrc") { Report OK 'synapse .npmrc' 'present (not read)' } else { Report FAIL 'synapse .npmrc' "missing in $Synapse; installs of @onestack/* will fail (SETUP.md: Synapse)" }
   if (Test-Path "$Synapse/.env") { Report OK 'synapse .env' 'present (not read)' } else { Report FAIL 'synapse .env' "missing; copy .env.example to .env in $Synapse (SETUP.md: Synapse)" }
   if (Test-Path "$Synapse/node_modules/@onestack") { Report OK 'synapse install' 'node_modules\@onestack present, so the feed worked at least once' } else { Report WARN 'synapse install' 'no node_modules\@onestack; run `npm ci` once in the checkout to prove the feed credential (SETUP.md: Synapse)' }
-} else { Report FAIL 'synapse checkout' "no package.json at $Synapse; clone it there or set OS_TEST_UI_SYNAPSE (SETUP.md: Synapse)" }
+} else { Report FAIL 'synapse checkout' "no package.json at $Synapse; clone it there, or set OS_TEST_UI_SYNAPSE to the clone (SETUP.md: Synapse)" }
 
 # Engine
 try {

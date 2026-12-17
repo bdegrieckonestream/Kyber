@@ -13,15 +13,18 @@
   Without one: runs the pull as it is, and the pull copies storage itself (account-key SAS or OAuth).
   Arguments after the named ones go to the pull unchanged. With --skip-container-copy, --copy-via-caller-vm or
   --dry-run among them, Kyber copies nothing itself. To redo only the copy after it fails, rerun with --skip-import.
-  Run at the checkout's root with the pull's Python (-Python, default python). Exits 1 when the pull or the copy
+  Run at the checkout's root with the pull's Python: -Python, else the pyxperiflow conda env (the active one, else
+  the one `conda env list` names), else python on PATH. Exits 1 when the pull or the copy
   fails, after printing the step and its fix.
-  On Linux (-Platform auto picks by OS) the pull's import needs Windows authentication, so Kyber imports first:
+  On Linux, and on a Windows Cursor cloud agent (where xperiflow's import would add a SQL firewall rule), -Platform auto
+  picks Kyber's import; -Platform windows forces xperiflow's and -Platform linux Kyber's. Kyber imports first:
   linux_import.py acquires the bacpacs, backs up and drops the local DBs, imports them with the Linux sqlpackage over
   SQL authentication (.env's SQL_USER, a sysadmin such as the Docker stack's sa) and runs the pull's remap, SIMPLE
   recovery and warm-up with that login. Then the pull runs with --skip-import, and engine_pointers.py points the
   pulled projects at container.env's SQL server when the engine runs in xperiflow's Docker stack. The sqlpackage is -SqlPackage, else
-  $env:SQLPACKAGE, sqlpackage on PATH or ~/sqlpackage/sqlpackage; when the checkout has no bin/sqlpackage.exe, a link
-  to it is made there, because the pull looks for that file even with --skip-import. With --skip-import given, Kyber
+  $env:SQLPACKAGE, on Windows the checkout's bin copy, sqlpackage on PATH or ~/sqlpackage; when the checkout has no
+  bin/**/sqlpackage.exe, a link to it (on Windows a copy of its folder) is made there, because the pull looks for that
+  file even with --skip-import. SQL Server must be 2025 or later (VECTOR columns) and accept SQL logins. With --skip-import given, Kyber
   imports nothing.
 
 .EXAMPLE
@@ -29,11 +32,12 @@
 .EXAMPLE
   & <skill>\scripts\cloud_pull.ps1 -Xperiflow C:\src\xperiflow -SourceEnv aistage-ais1 -ProjectIds 12 --skip-import
 #>
+#Requires -Version 7
 param(
   [Parameter(Mandatory)][string]$Xperiflow,
   [Parameter(Mandatory)][string]$SourceEnv,
   [Parameter(Mandatory)][string[]]$ProjectIds,
-  [string]$Python = 'python',
+  [string]$Python,
   [string]$Map = (Join-Path $PSScriptRoot '../environments.json'),
   [ValidateSet('auto', 'windows', 'linux')][string]$Platform = 'auto',
   [string]$SqlPackage,
@@ -45,31 +49,57 @@ Import-Module (Join-Path $PSScriptRoot 'CursorEgress.psm1') -Force
 
 function Report([string]$Level, [string]$What, [string]$Detail) { Write-Output ('{0,-4}  {1,-16} {2}' -f $Level, $What, $Detail) }
 function Stop([string]$What, [string]$Detail) { Report FAIL $What $Detail; exit 1 }
+function Find-PyxperiflowPython {
+  # A conda env keeps its interpreter at the root on Windows and under bin/ elsewhere.
+  $rel = if ($env:OS -eq 'Windows_NT') { 'python.exe' } else { 'bin/python' }
+  $roots = @()
+  if ($env:CONDA_PREFIX -and (Split-Path $env:CONDA_PREFIX -Leaf) -eq 'pyxperiflow') { $roots += $env:CONDA_PREFIX }
+  $conda = @($env:CONDA_EXE, (Get-Command conda -ErrorAction SilentlyContinue | Select-Object -First 1).Source) | Where-Object { $_ -and (Test-Path $_ -PathType Leaf) } | Select-Object -First 1
+  if ($conda) {
+    try { $roots += @((& $conda env list --json 2>$null | Out-String | ConvertFrom-Json).envs | Where-Object { (Split-Path $_ -Leaf) -eq 'pyxperiflow' }) } catch { }
+  }
+  $roots | ForEach-Object { Join-Path $_ $rel } | Where-Object { Test-Path $_ -PathType Leaf } | Select-Object -First 1
+}
 
-$linux = if ($Platform -eq 'auto') { $env:OS -ne 'Windows_NT' } else { $Platform -eq 'linux' }
+$onWindows = $env:OS -eq 'Windows_NT'
+$cloudAgent = Test-CursorCloudAgent
+# Off Windows, and on any cloud agent (xperiflow's Windows import adds a SQL firewall rule), Kyber imports over SQL authentication.
+$kyberImport = if ($Platform -eq 'auto') { -not $onWindows -or $cloudAgent } else { $Platform -eq 'linux' }
 if (-not (Test-Path (Join-Path $Xperiflow 'environment/cloud_sync'))) { Stop 'xperiflow' "$Xperiflow has no environment/cloud_sync; check out a branch with the cloud pull" }
 if (-not (Test-Path (Join-Path $Xperiflow ".env.cloud.$SourceEnv"))) { Stop 'env file' "no .env.cloud.$SourceEnv in $Xperiflow; run cloud_pull_secrets.ps1 write first" }
 $plan = Get-CloudPullPlan -SourceEnv $SourceEnv -Map $Map
 if ($plan.Refusal) { Stop 'environment' $plan.Refusal }
+if (-not $Python) {
+  $Python = Find-PyxperiflowPython
+  if ($Python) { Report OK 'python' "$Python (the pyxperiflow conda env)" }
+  else { $Python = 'python'; Report WARN 'python' 'no pyxperiflow conda env found (CONDA_PREFIX, conda env list); using python on PATH. Pass -Python with the env''s interpreter if the pull fails to import' }
+}
 
 $ids = (@($ProjectIds) -join ',') -replace '\s', ''
 $passed = @($PullArgs | Where-Object { $_ })
 $own = @($passed | Where-Object { $_ -in '--skip-container-copy', '--copy-via-caller-vm' })
 $dry = $passed -contains '--dry-run'
-$kyberImports = $linux -and $passed -notcontains '--skip-import'
+$kyberImports = $kyberImport -and $passed -notcontains '--skip-import'
 
-if ($linux) {
-  $found = @($SqlPackage, $env:SQLPACKAGE, (Get-Command sqlpackage -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source, (Join-Path $HOME 'sqlpackage/sqlpackage')) |
-    Where-Object { $_ -and (Test-Path $_ -PathType Leaf) } | Select-Object -First 1
+if ($kyberImport) {
+  $found = Find-KyberSqlPackage -Xperiflow $Xperiflow -Given $SqlPackage
+  if (-not $found -and $onWindows) { Stop 'sqlpackage' 'no sqlpackage: pass -SqlPackage, set SQLPACKAGE, or unzip https://aka.ms/sqlpackage-windows into environment/cloud_sync/bin/sqlpackage' }
   if (-not $found) { Stop 'sqlpackage' 'no Linux sqlpackage: pass -SqlPackage, set SQLPACKAGE, or unzip https://aka.ms/sqlpackage-linux to ~/sqlpackage (chmod +x ~/sqlpackage/sqlpackage)' }
   $found = (Resolve-Path $found).Path
   $bin = Join-Path $Xperiflow 'environment/cloud_sync/bin'
   if (-not (Get-ChildItem $bin -Recurse -Filter 'sqlpackage.exe' -ErrorAction SilentlyContinue | Select-Object -First 1)) {
     New-Item -ItemType Directory -Force $bin | Out-Null
-    New-Item -ItemType SymbolicLink -Path (Join-Path $bin 'sqlpackage.exe') -Target $found | Out-Null
-    Report OK 'sqlpackage' "linked $bin/sqlpackage.exe to $found, so the pull's preflight finds it instead of downloading the Windows build"
+    if ($onWindows) {
+      # A Windows sqlpackage.exe loads the DLLs beside it, so the pull's copy is the whole folder, not a link.
+      Copy-Item (Split-Path $found) (Join-Path $bin 'sqlpackage') -Recurse -Force
+      Report OK 'sqlpackage' "copied $(Split-Path $found) to $bin/sqlpackage, so the pull's preflight finds it instead of downloading an old build"
+    } else {
+      New-Item -ItemType SymbolicLink -Path (Join-Path $bin 'sqlpackage.exe') -Target $found | Out-Null
+      Report OK 'sqlpackage' "linked $bin/sqlpackage.exe to $found, so the pull's preflight finds it instead of downloading the Windows build"
+    }
   }
-  Report OK 'platform' "Linux: Kyber imports over SQL authentication with $found, then the pull runs with --skip-import"
+  $os = if ($onWindows) { "Windows$(if ($cloudAgent) { ' cloud agent' })" } else { 'Linux' }
+  Report OK 'platform' "${os}: Kyber imports over SQL authentication (.env's SQL_USER) with $found, then the pull runs with --skip-import"
 }
 
 $sasInfo = Resolve-CloudStorageSas -SourceEnv $SourceEnv
@@ -89,8 +119,8 @@ if ($sasInfo.Sas) {
 
 $kyberCopies = $sasInfo.Sas -and -not $own
 $runbook = Join-Path $PSScriptRoot '../references/azure-access-setup.md'
-if ((Test-CursorCloudAgent) -and -not $dry) {
-  if (-not $linux -and $passed -notcontains '--skip-import') { Stop 'firewall' "on a Cursor cloud agent Kyber never adds a SQL firewall rule, and xperiflow's Windows import adds one in its [preflight]. Use -Platform linux (Kyber's SQL-auth import adds none) or --skip-import (runbook: $runbook)" }
+if ($cloudAgent -and -not $dry) {
+  if (-not $kyberImport -and $passed -notcontains '--skip-import') { Stop 'firewall' "on a Cursor cloud agent Kyber never adds a SQL firewall rule, and xperiflow's Windows import (-Platform windows) adds one in its [preflight]. Leave -Platform at auto (Kyber's SQL-auth import adds none) or pass --skip-import (runbook: $runbook)" }
   if (-not $kyberCopies -and -not $own) { Stop 'firewall' "on a Cursor cloud agent Kyber never adds a storage network rule, and with no storage SAS for $SourceEnv the pull adds one. Set $(Get-CloudStorageSasVar $SourceEnv) or the kvaisqa2 secret $(Get-CloudStorageSasSecretName $SourceEnv), or pass --skip-container-copy (runbook: $runbook)" }
 }
 $pullCmd = @('-m', 'environment.cloud_sync.pull_from_cloud', '--source-env', $SourceEnv, '--project-ids', $ids) + $passed
@@ -123,7 +153,7 @@ finally {
 }
 if ($code -ne 0) { Stop 'pull' "pull_from_cloud exited $code; see its output above (the how-to's Pitfalls cover most failures). Kyber copied no storage" }
 Report OK 'pull' 'pull_from_cloud finished'
-if ($linux) {
+if ($kyberImport) {
   $pointerArgs = @('--xperiflow', $Xperiflow, '--source-env', $SourceEnv, '--project-ids', $ids) + @(if ($dry) { '--dry-run' })
   & $Python (Join-Path $PSScriptRoot 'engine_pointers.py') @pointerArgs
   if ($LASTEXITCODE -ne 0) { Stop 'engine pointers' 'the databases are pulled but the projects still name .env''s SQL server, which the Docker engine can''t reach (above); fix it and rerun with --skip-import' }

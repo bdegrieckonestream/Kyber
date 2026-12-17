@@ -125,9 +125,21 @@ function Read-OisSecret([object]$E, [object]$Az, [switch]$IdOnly) {
 }
 function Get-FallbackNames([object]$E) { (Get-SecretCandidates $E | ForEach-Object { "$($_.secret) in $($_.vault)" }) -join ', then ' }
 
+$nodeHint = 'put a Node 24 install first on PATH (nvm: ~/.nvm/versions/node/v24.*/bin; Windows: C:\Program Files\nodejs, ahead of a cloud VM''s C:\exec-daemon)'
+function Get-Node {
+  $n = Get-Command node -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+  if (-not $n) { return $null }
+  $v = "$(& $n.Source --version 2>$null)".Trim()
+  [pscustomobject]@{ Path = $n.Source; Version = $v; Major = $(if ($v -match '^v?(\d+)\.') { [int]$Matches[1] } else { 0 }) }
+}
+
 function Invoke-Check {
   $e = Resolve-Entry $Environment
   Report OK 'environment' "$($e.key): backend $($e.backendUrl), application $($e.application)"
+  $node = Get-Node
+  if (-not $node) { Report WARN 'node' "not on PATH; start needs Node 24: $nodeHint" }
+  elseif ($node.Major -eq 24) { Report OK 'node' "$($node.Version) at $($node.Path)" }
+  else { Report WARN 'node' "$($node.Version) at $($node.Path); start needs Node 24 (Synapse's engines): $nodeHint" }
   Test-Checkout
   Report OK 'synapse checkout' "$Synapse (mapping via $(if ((MappingStyle) -eq 'path') { 'SYNAPSE_LOCAL_MAPPING_PATH' } else { 'dev-fixtures/application-backend-mapping.json, older branch' }))"
   if (-not (Test-Path (Join-Path $Synapse 'node_modules'))) { Report WARN 'node_modules' "none under $Synapse; run npm ci (needs the @onestack feed in .npmrc) before start" }
@@ -284,6 +296,8 @@ switch ($Action) {
   'start' {
     $state = Read-State
     if (-not $state -or -not (WrittenByUs)) { Stop 'setup' 'run setup first: .env.local was not written by live_env' }
+    $node = Get-Node
+    if (-not $node -or $node.Major -ne 24) { Stop 'node' "$(if ($node) { "$($node.Version) at $($node.Path)" } else { 'no node on PATH' }); Synapse needs Node 24: $nodeHint" }
     foreach ($line in Get-Content $envLocal) { if ($line -match '^([A-Z0-9_]+)=') { Remove-Item "Env:$($Matches[1])" -ErrorAction SilentlyContinue } }
     Remove-Item -Recurse -Force (Join-Path $Synapse '.next') -ErrorAction SilentlyContinue
     Report OK 'start' "https://localhost:$($state.port)/chat (accept the self-signed certificate); Ctrl+C stops it"

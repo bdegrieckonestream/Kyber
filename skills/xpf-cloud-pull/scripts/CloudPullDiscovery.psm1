@@ -56,6 +56,28 @@ function Resolve-CloudHost {
   catch { [pscustomobject]@{ Resolves = $false; PrivateLink = $false } } # pragma: allowlist secret
 }
 
+function Find-KyberSqlPackage {
+  <# The sqlpackage Kyber's SQL-auth import runs: -SqlPackage, SQLPACKAGE, on Windows the checkout's
+     environment/cloud_sync/bin copy, then PATH and ~/sqlpackage. #>
+  param([string]$Xperiflow, [string]$Given)
+  $onWindows = $env:OS -eq 'Windows_NT'
+  $inBin = if ($onWindows -and $Xperiflow) { (Get-ChildItem (Join-Path $Xperiflow 'environment/cloud_sync/bin') -Recurse -Filter 'sqlpackage.exe' -ErrorAction SilentlyContinue | Select-Object -First 1).FullName }
+  $onPath = (Get-Command sqlpackage -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+  $home_ = Join-Path $HOME $(if ($onWindows) { 'sqlpackage/sqlpackage.exe' } else { 'sqlpackage/sqlpackage' })
+  @($Given, $env:SQLPACKAGE, $inBin, $onPath, $home_) | Where-Object { $_ -and (Test-Path $_ -PathType Leaf) } | Select-Object -First 1
+}
+
+function Get-PublicAccessNote([string]$Resource) {
+  <# The cursor-egress.json line that opens this resource's public network to cloud agents, or nothing. #>
+  $path = Join-Path $PSScriptRoot '../cursor-egress.json'
+  if (-not (Test-Path $path)) { return }
+  $doc = Get-Content $path -Raw | ConvertFrom-Json
+  $pattern = "(?i)(^|[^a-z0-9-])$([regex]::Escape($Resource))($|[^a-z0-9-])"
+  $line = @($doc.resources) | Where-Object { $_ -match $pattern } | Select-Object -First 1
+  if ($line) { return "$line allow the anyrun blocks" }
+  @($doc.openToAllNetworks) | Where-Object { $_ -match $pattern } | Select-Object -First 1
+}
+
 function Get-Tag($Tags, [string]$Name) {
   if (-not $Tags) { return '' }
   $p = $Tags.PSObject.Properties | Where-Object { $_.Name -eq $Name } | Select-Object -First 1
@@ -161,9 +183,18 @@ function Resolve-FromConventions($Plan) {
   Set-Discovered $Plan 'CLOUD_SITE_NAME' "$name.onestreamtest.com-$instU" 'convention'
 
   if (-not $Plan.QaBy -and $siteDns.Resolves) { $Plan.QaBy = "$siteHost resolves (internal onestreamtest.com)" }
-  if ($serverDns.PrivateLink) { $Plan.Warns.Add(@('cloud sql', "$serverHost is fronted by a private endpoint; public network access may be off, so the pull's firewall step may not reach it from a public IP. Pull from inside the environment's network, or ask the owner")) }
+  # A privatelink CNAME only says a private endpoint exists; public access can still be on, as cursor-egress.json records for the resources opened to cloud agents.
+  if ($serverDns.PrivateLink) {
+    $open = Get-PublicAccessNote "sql-ds-$name-$inst"
+    if ($open) { $Plan.Oks.Add(@('cloud sql', "$serverHost has a private endpoint, and its public network is also open: $open (cursor-egress.json). A 40615 at sign-in means this egress IP is outside it")) }
+    else { $Plan.Warns.Add(@('cloud sql', "$serverHost has a private endpoint (privatelink DNS). That alone doesn't mean public access is off; the first sign-in tells: 40615 is the firewall (a rule for this IP), 47073 is public access off (pull from inside the environment's network, or ask the owner)")) }
+  }
   $storeDns = Resolve-CloudHost "$storage.blob.core.windows.net"
-  if ($storeDns.PrivateLink) { $Plan.Warns.Add(@('cloud storage', "$storage is fronted by a private endpoint; public network access may be off. Use --copy-via-caller-vm, or pull from inside the environment's network")) }
+  if ($storeDns.PrivateLink) {
+    $open = Get-PublicAccessNote $storage
+    if ($open) { $Plan.Oks.Add(@('cloud storage', "$storage has a private endpoint, and its public network is also open: $open (cursor-egress.json)")) }
+    else { $Plan.Warns.Add(@('cloud storage', "$storage has a private endpoint (privatelink DNS); its public access may still be on. If a copy answers AuthorizationFailure, use --copy-via-caller-vm, or pull from inside the environment's network")) }
+  }
 
   if (-not $Plan.Values.Contains('CLOUD_AZURE_SUBSCRIPTION_ID')) {
     $subIds = @(Get-VisibleSubscription)
@@ -444,4 +475,4 @@ function Get-ShadowedLocalSettings([string]$EnvFile) {
   $shadowed
 }
 
-Export-ModuleMember -Function Get-ShadowedLocalSettings, Get-CloudPullKeys, Get-CloudPullPlan, Complete-CloudPullPlan, Test-PlanNeedsAzure, Get-MissingValueKeys, Test-SecretsMissing, Get-SourceSummary, Connect-CloudPullAzure, Invoke-Az, Resolve-CloudHost, Get-CloudStorageSasVar, Get-CloudStorageSas, Get-CloudStorageSasSecretName, Resolve-CloudStorageSas, Test-CloudStorageSas, Test-CloudStorageOAuth, Get-StorageFix
+Export-ModuleMember -Function Find-KyberSqlPackage, Get-ShadowedLocalSettings, Get-CloudPullKeys, Get-CloudPullPlan, Complete-CloudPullPlan, Test-PlanNeedsAzure, Get-MissingValueKeys, Test-SecretsMissing, Get-SourceSummary, Connect-CloudPullAzure, Invoke-Az, Resolve-CloudHost, Get-CloudStorageSasVar, Get-CloudStorageSas, Get-CloudStorageSasSecretName, Resolve-CloudStorageSas, Test-CloudStorageSas, Test-CloudStorageOAuth, Get-StorageFix

@@ -35,7 +35,7 @@ Each key comes from the first source that has it:
    | `CLOUD_SITE_NAME` | `<env>.onestreamtest.com-<INSTANCE>` (case-sensitive) |
    | `CLOUD_AZURE_SUBSCRIPTION_ID` | the one subscription the principal can see, if exactly one |
 
-   The conventions come from onestream-python's `AzureConventions` and xperiflow's `hosting/adapters/environment/cloud_topology.py` (which reads `SiteName` from the VM tags at boot). The run confirms them live: it resolves `sql-ds-<env>-<instance>.database.windows.net` and `<env>.onestreamtest.com` by DNS. If neither resolves, the environment isn't deployed (or the name on the ticket is wrong) and the run stops. If the SQL host or the storage host is a `privatelink` CNAME, the run WARNs that a public-IP pull may not reach it.
+   The conventions come from onestream-python's `AzureConventions` and xperiflow's `hosting/adapters/environment/cloud_topology.py` (which reads `SiteName` from the VM tags at boot). The run confirms them live: it resolves `sql-ds-<env>-<instance>.database.windows.net` and `<env>.onestreamtest.com` by DNS. If neither resolves, the environment isn't deployed (or the name on the ticket is wrong) and the run stops. If the SQL host or the storage host is a `privatelink` CNAME, the run notes that a private endpoint exists. That alone doesn't mean public access is off: when `cursor-egress.json` records that the resource's public network allows the cloud-agent blocks (or all networks), the line is OK; otherwise it WARNs and says how the first sign-in tells (40615 is the firewall, 47073 public access off).
 
 4. **Azure, as an optional upgrade** (only when the principal already has Reader somewhere). One Resource Graph query (`az rest` to management.azure.com, no CLI extension) looks up the real resource group, SQL host, storage account and the VM `SiteName` tag, and corrects any convention value that was renamed. With no Reader it returns nothing and the conventions stand. See [SQL login](#sql-login) for the subscription when the principal sees more than one.
 5. **Key Vault**, for `CLOUD_SQL_USER` and `CLOUD_SQL_PASSWORD` only. See [SQL login](#sql-login).
@@ -65,7 +65,7 @@ Admin-free ways around them:
 - **Pull from inside the environment's network** (a jump box / the caller VM), where the SQL firewall and storage rules already allow the source IP.
 - Otherwise a **human runs those steps** (or holds the rights), rather than granting the service principal management roles.
 
-On a Cursor cloud agent Kyber never adds a firewall or network rule, and `cloud_pull.ps1` stops before any pull that would: a Windows import, or a pull with no storage SAS. The egress must already be inside the allowlisted blocks (below).
+On a Cursor cloud agent Kyber never adds a firewall or network rule, and `cloud_pull.ps1` stops before any pull that would: xperiflow's Windows import (on a Windows cloud agent it uses Kyber's SQL-authentication import instead, unless `-Platform windows` forces xperiflow's), or a pull with no storage SAS. The egress must already be inside the allowlisted blocks (below).
 
 The preflight WARNs (it does not fail) when it can't confirm these rights, and names the option above, so an admin-free pull can still proceed.
 

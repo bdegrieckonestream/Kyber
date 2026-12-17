@@ -24,6 +24,7 @@
   & <skill>\scripts\cloud_storage_copy.ps1 -SourceEnv aistage-ais1 -Container <cloud> -LocalContainer <local> -Xperiflow C:\src\xperiflow
 #>
 [CmdletBinding(DefaultParameterSetName = 'Folder')]
+#Requires -Version 7
 param(
   [Parameter(Mandatory)][string]$SourceEnv,
   [Parameter(Mandatory)][string[]]$Container,

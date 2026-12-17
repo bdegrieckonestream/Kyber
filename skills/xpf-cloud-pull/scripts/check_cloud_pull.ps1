@@ -17,6 +17,7 @@
 .EXAMPLE
   & <kyber skills>\xpf-cloud-pull\scripts\check_cloud_pull.ps1 -Xperiflow C:\dev\repos\ai-xperiflow\xperiflow -SourceEnv aisqa2-ais2
 #>
+#Requires -Version 7
 param(
   [Parameter(Mandatory = $true)][string]$Xperiflow, # pragma: allowlist secret
   [Parameter(Mandatory = $true)][string]$SourceEnv, # pragma: allowlist secret
@@ -46,8 +47,12 @@ function ReadEnv([string]$Path) {
 function Unset([hashtable]$Values, [string]$Key) { -not $Values.ContainsKey($Key) -or -not $Values[$Key] -or $Values[$Key] -match '^<.*>$' }
 
 # Machine
-$linux = if ($Platform -eq 'auto') { $env:OS -ne 'Windows_NT' } else { $Platform -eq 'linux' }
-if ($linux) { Report OK 'platform' 'Linux: cloud_pull.ps1 imports over SQL authentication with a Linux sqlpackage (linux_import.py), then runs the pull with --skip-import' }
+$onWindows = $env:OS -eq 'Windows_NT'
+$cloudAgent = Test-CursorCloudAgent
+# Off Windows, and on any cloud agent (xperiflow's Windows import adds a SQL firewall rule), Kyber imports over SQL authentication.
+$kyberImport = if ($Platform -eq 'auto') { -not $onWindows -or $cloudAgent } else { $Platform -eq 'linux' }
+if ($kyberImport -and $onWindows) { Report OK 'platform' "Windows$(if ($cloudAgent) { ' cloud agent' }): cloud_pull.ps1 imports over SQL authentication (linux_import.py, .env's SQL_USER; SQL Server needs mixed mode), then runs the pull with --skip-import" }
+elseif ($kyberImport) { Report OK 'platform' 'Linux: cloud_pull.ps1 imports over SQL authentication with a Linux sqlpackage (linux_import.py), then runs the pull with --skip-import' }
 else { Report OK 'platform' 'Windows: the pull imports with sqlpackage.exe and Windows authentication' }
 
 # Checkout
@@ -68,19 +73,23 @@ if (Test-Path $versionFile) {
 } else { Report WARN 'code framework version' "no $versionFile; the version check can't run (how-to: Check versions before you pull)" }
 
 # Tools
-if ($linux) {
-  $sp = @($env:SQLPACKAGE, (Tool sqlpackage).Source, (Join-Path $HOME 'sqlpackage/sqlpackage')) | Where-Object { $_ -and (Test-Path $_ -PathType Leaf) } | Select-Object -First 1
+if ($kyberImport) {
+  $sp = Find-KyberSqlPackage -Xperiflow $Xperiflow
+  $zip = if ($onWindows) { 'https://aka.ms/sqlpackage-windows' } else { 'https://aka.ms/sqlpackage-linux' }
   if ($sp) {
     $v = "$(& $sp /version 2>$null)".Trim()
-    if ($LASTEXITCODE -eq 0 -and $v) { Report OK 'sqlpackage' "$v at $sp" } else { Report FAIL 'sqlpackage' "$sp does not run (sqlpackage /version); unzip https://aka.ms/sqlpackage-linux again and chmod +x it" }
-  } else { Report FAIL 'sqlpackage' 'no Linux sqlpackage (SQLPACKAGE, PATH or ~/sqlpackage/sqlpackage); unzip https://aka.ms/sqlpackage-linux to ~/sqlpackage and chmod +x ~/sqlpackage/sqlpackage' }
+    if ($LASTEXITCODE -eq 0 -and $v) { Report OK 'sqlpackage' "$v at $sp" } else { Report FAIL 'sqlpackage' "$sp does not run (sqlpackage /version); unzip $zip again$(if (-not $onWindows) { ' and chmod +x it' })" }
+  } else { Report FAIL 'sqlpackage' "no sqlpackage (SQLPACKAGE, PATH, ~/sqlpackage$(if ($onWindows) { ' or environment/cloud_sync/bin' })); unzip $zip to ~/sqlpackage$(if (-not $onWindows) { ' and chmod +x ~/sqlpackage/sqlpackage' })" }
 } else {
-  $sqlpackage = Get-ChildItem -Path (Join-Path $Xperiflow 'bin') -Recurse -Filter 'sqlpackage*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+  # pull_from_cloud.py looks only in environment/cloud_sync/bin, and downloads an old build when it finds none there.
+  $binRel = 'environment/cloud_sync/bin'
+  $sqlpackage = Get-ChildItem -Path (Join-Path $Xperiflow $binRel) -Recurse -Filter 'sqlpackage*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
   if ($sqlpackage) {
-    $v = [version]($sqlpackage.VersionInfo.FileVersion -replace '[^\d.].*$', '')
-    if ($v -ge [version]'170.3.93.6') { Report OK 'sqlpackage' "$v in bin\" }
-    else { Report FAIL 'sqlpackage' "$v in bin\ fails on Import; put 170.3.93.6 or later from https://aka.ms/sqlpackage-windows in bin\ (how-to: Steps, [preflight])" }
-  } else { Report FAIL 'sqlpackage' 'none in bin\; the auto-download fetches 170.0.94.3, which fails on Import. Put 170.3.93.6 or later from https://aka.ms/sqlpackage-windows in bin\ first (how-to: Steps, [preflight])' }
+    $v = [version]$null
+    if (-not [version]::TryParse(("$($sqlpackage.VersionInfo.FileVersion)" -replace '[^\d.].*$', ''), [ref]$v)) { Report WARN 'sqlpackage' "$($sqlpackage.FullName) has no readable file version; it must be 170.3.93.6 or later (https://aka.ms/sqlpackage-windows)" }
+    elseif ($v -ge [version]'170.3.93.6') { Report OK 'sqlpackage' "$v in $binRel" }
+    else { Report FAIL 'sqlpackage' "$v in $binRel fails on Import; put 170.3.93.6 or later from https://aka.ms/sqlpackage-windows in $binRel (how-to: Steps, [preflight])" }
+  } else { Report FAIL 'sqlpackage' "none in $binRel; the auto-download fetches 170.0.94.3, which fails on Import. Unzip 170.3.93.6 or later from https://aka.ms/sqlpackage-windows into $binRel/sqlpackage first (how-to: Steps, [preflight])" }
 }
 if (Tool az) { Report OK 'az' 'Azure CLI on PATH' } else { Report FAIL 'az' 'not on PATH; install the Azure CLI (winget install Microsoft.AzureCLI), then az login' }
 if (Tool azcopy) { Report OK 'azcopy' 'on PATH' } else { Report WARN 'azcopy' 'not on PATH; [storage-copy] uses azcopy (or --copy-via-caller-vm); the how-to does not say whether the pull fetches it' }
@@ -179,7 +188,7 @@ if ($Offline) {
     if ($sub -and $rg) {
       $g = Invoke-Az group show --name $rg --subscription $sub --query name -o tsv
       if ($g.Ok) { Report OK 'resource group' "can read $rg; the [preflight] firewall and storage rules can run as $user" }
-      else { Report WARN 'resource group' "cannot read $rg as $user (no management-plane role), so the [preflight] SQL firewall rule and storage network rule can't be added by this identity. The cloud SQL server and storage block public IPs, so the pull needs a human with management rights to run those steps, or --copy-via-caller-vm for storage. Discovery and the SQL login do not need this (README.md, The pull's own Azure steps)" }
+      else { Report WARN 'resource group' "cannot read $rg as $user (no management-plane role), so the [preflight] SQL firewall rule and storage network rule can't be added by this identity. Where the cloud SQL server and storage block public IPs that no rule allows yet, the pull needs a human with management rights to run those steps, or --copy-via-caller-vm for storage. Discovery and the SQL login do not need this (README.md, The pull's own Azure steps)" }
     }
     $keys = if ($sub -and $rg -and $account) { & az storage account keys list --account-name $account --resource-group $rg --subscription $sub --query 'length(@)' -o tsv 2>$null }
     if ($keys) { Report OK 'storage access' "can list $account's keys, so the pull mints its own SAS tokens (keys not shown)" }
@@ -192,16 +201,18 @@ if ($Offline) {
     if (Test-CursorCloudAgent) { Report OK 'firewall' "a Cursor cloud agent: Kyber adds no SQL firewall or storage network rule, so $server must already allow this egress (the allowlisted anyrun blocks; restricted-egress environments use NAT IPs outside them). cloud_pull.ps1 stops instead of letting the pull add one (references/azure-access-setup.md)" }
     else { Report ASK 'firewall' "[preflight] adds rule dev-pull-$env:USERNAME for $ip on $server and $ip to the storage account's network rules; [teardown] removes them. Ask the user before the pull, and say so if a run stops before teardown" }
   }
-  $sqlcmd = Tool sqlcmd; if (-not $sqlcmd -and $linux -and (Test-Path '/opt/mssql-tools18/bin/sqlcmd')) { $sqlcmd = Get-Command '/opt/mssql-tools18/bin/sqlcmd' }
-  if ($sqlServer -and $sqlcmd -and $linux) {
+  $sqlcmd = Tool sqlcmd; if (-not $sqlcmd -and $kyberImport -and (Test-Path '/opt/mssql-tools18/bin/sqlcmd')) { $sqlcmd = Get-Command '/opt/mssql-tools18/bin/sqlcmd' }
+  if ($sqlServer -and $sqlcmd -and $kyberImport) {
     $sqlUser = "$($local['SQL_USER'])"
     $env:SQLCMDPASSWORD = "$($local['SQL_PASSWORD'])"
     $admin = "$(& $sqlcmd -S $sqlServer -U $sqlUser -C -l 5 -b -h -1 -W -Q "SET NOCOUNT ON; SELECT IS_SRVROLEMEMBER('sysadmin')" 2>$null)".Trim()
     $ok = $LASTEXITCODE -eq 0
+    $major = if ($ok) { "$(& $sqlcmd -S $sqlServer -U $sqlUser -C -l 5 -b -h -1 -W -Q "SET NOCOUNT ON; SELECT SERVERPROPERTY('ProductMajorVersion')" 2>$null)".Trim() }
     Remove-Item Env:SQLCMDPASSWORD
     if (-not $ok) { Report FAIL 'local sql' "FRAMEWORK_DATABASE_RESOURCE does not answer to .env's SQL_USER with SQL authentication; start SQL Server (xperiflow's docker/mounted-app stack) or fix .env" }
     elseif ($admin -ne '1') { Report FAIL 'local sql' ".env's SQL_USER $sqlUser is not a sysadmin; the import creates databases and remaps users (the Docker stack uses sa)" }
     else { Report OK 'local sql' "answers with SQL authentication as $sqlUser, a sysadmin" }
+    if ($ok -and $major -match '^\d+$' -and [int]$major -lt 17) { Report WARN 'local sql version' "SQL Server major $major; a bacpac with a VECTOR column (aistage-ais1 FOR_13's TargetEmbeddings) imports only into SQL Server 2025 (major 17) or later, so its import fails with 'Cannot find data type VECTOR'" }
   } elseif ($sqlServer -and $sqlcmd) {
     & $sqlcmd -S $sqlServer -E -l 5 -b -Q 'SELECT 1' *> $null
     if ($LASTEXITCODE -eq 0) { Report OK 'local sql' 'answers with Windows authentication' }
