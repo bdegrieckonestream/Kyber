@@ -96,9 +96,36 @@ Records go to `~/.kyber/records/` (with `feedback/` and `usage/` inside) unless 
 
 ## Skills and extensions
 
-`skills/<name>/SKILL.md` holds vendored skills. Their text is upstream's, unedited; the frontmatter `metadata` records `origin`, `upstream-repo`, `upstream-path` and the full `upstream-commit`. Skills written in this repo use `origin: kyber` and carry no `upstream-*` keys. Team and personal skills don't ship here; they live in layers.
+`skills/<name>/SKILL.md` holds vendored skills. Their text is upstream's, unedited; the frontmatter `metadata` records `origin`, `upstream-repo`, `upstream-path` and the full `upstream-commit`. Skills written in this repo use `origin: kyber` and carry no `upstream-*` keys. Team and personal skills don't ship here; they live in layers. The one exception is the OneStream UI and bug-repro set below, which the maintainer asked to ship in the base too.
 
-`extensions/base/<base-skill>/SKILL.md` holds Kyber's own extension skills, the only way to customize a vendored skill. Each one names its base skill (`metadata.extends`), uses it unchanged, adds rules that take precedence, and uses `origin: kyber`. Extensions sit outside `skills/`, so Cursor doesn't load them on their own; the router swaps one in when its base skill (Kyber's, or one a layer declares in `skills`) fires, picking a personal extension over a team layer's over the base's (see **Layers and slots**). Base extensions today: `tdd` (seams at a build checkpoint, the RED review gate) and `code-review` (default fixed point, spec through the `ticket-tracker` slot, evidence per finding). The team extensions that used to live in `extensions/kyber/` moved out ([ADR-0006](docs/adr/0006-generic-base-with-team-and-personal-layers.md)).
+`extensions/base/<base-skill>/SKILL.md` holds Kyber's own extension skills, the only way to customize a vendored skill. Each one names its base skill (`metadata.extends`), uses it unchanged, adds rules that take precedence, and uses `origin: kyber`. Extensions sit outside `skills/`, so Cursor doesn't load them on their own; the router swaps one in when its base skill (Kyber's, or one a layer declares in `skills`) fires, picking a personal extension over a team layer's over the base's (see **Layers and slots**). Base extensions today: `tdd` (seams at a build checkpoint, the RED review gate), `code-review` (default fixed point, spec through the `ticket-tracker` slot, evidence per finding), and `diagnosing-bugs` (a Synapse or Xperiflow bug builds its loop on the surface `os-bug-repro` brings up; other bugs follow `diagnosing-bugs` alone). The team extensions that used to live in `extensions/kyber/` moved out ([ADR-0006](docs/adr/0006-generic-base-with-team-and-personal-layers.md)).
+
+### OneStream UI proof and bug repro
+
+These come from the OneStream layer ([`bdegrieckonestream/Kyber-OneStream`](https://github.com/bdegrieckonestream/Kyber-OneStream) at `2989b97`), so they work without listing that layer:
+
+| Item | What it does |
+| --- | --- |
+| `skills/os-test-ui` | Verifies a Synapse UI PR in the browser against a local Xperiflow engine, with Playwright claims, clips, screenshots and an auditor's pass/fail report. Windows-first; a Linux Cloud Agent VM runs Synapse with `scripts/stack.sh`. Setup: its `SETUP.md`. The step-by-step procedure is in `references/procedure.md` |
+| `skills/os-bug-repro` | Brings up a backend a Synapse or Xperiflow bug reproduces on, real data first: the reporter's project pulled from a QA environment, else the Docker Xperiflow stack with a sim, else Synapse's hermetic fake. Takes the before and after screenshots of a UI bug |
+| `extensions/base/diagnosing-bugs` | Sends `fix-bug` step 2 for a Synapse or Xperiflow bug through `os-bug-repro` |
+| `skills/xpf-cloud-pull` | A pointer: the pull is code in the xperiflow repo (`environment/cloud_sync/`), so this finds the xperiflow checkout and follows its own `.claude/skills/xpf-cloud-pull/SKILL.md`, adding Kyber's QA-only, ask-before-firewall and Windows-only limits |
+
+The base doesn't fill `ui-proof` with `os-test-ui`, since most installers have no Synapse. To use it, fill the slot in `~/.kyber/config.json` (the OneStream layer fills it the same way, from its own copy):
+
+```json
+{
+  "slots": {
+    "ui-proof": {
+      "skill": "os-test-ui",
+      "when": "The change alters what a person sees in a Synapse screen or a Websmith dashboard; not docs-only, tests-only or CI-only PRs.",
+      "rule": "Verifies an existing PR, so the PR opens with `UI proof: pending` first. Ask before running it. In a fix-bug run, os-bug-repro's before and after screenshots are the proof."
+    }
+  }
+}
+```
+
+With the OneStream layer also listed, the run block warns that the layer declares `os-test-ui` and `os-bug-repro`, which Kyber ships, and Kyber's copies are used by name. The layer's `ui-proof` fill names its own copy by path and still loads it, and the layer's `diagnosing-bugs` extension wins over the base's.
 
 ## Install and update
 

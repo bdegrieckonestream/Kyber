@@ -1,0 +1,61 @@
+---
+name: os-bug-repro
+description: "Draft. Bring up a OneStream backend a bug can be reproduced on, on a laptop or a Cursor Cloud Agent VM, and capture the before and after screenshots of a Synapse UI bug. Real data first: the reporter's project pulled from a QA environment via xpf-cloud-pull onto the Docker Xperiflow stack, else that stack with a sim, and Synapse's hermetic fake XperiFlow only as a last resort. Use when fix-bug or diagnosing-bugs needs a feedback loop for a Synapse or Xperiflow bug, or when asked to reproduce a QA ticket on its project and environment."
+metadata:
+  kyber-version: "1"
+  origin: kyber
+---
+
+# Reproduce a OneStream bug (os-bug-repro)
+
+This skill sets up the surface for `diagnosing-bugs` Phases 1 and 2. It runs nothing new: each tier points at the skill or script that already brings it up. The loop itself (a Playwright spec that goes red on the bug) is still `diagnosing-bugs` loop 4.
+
+## 1. Inputs
+
+The ticket QA filed carries the project and the AI environment the bug was found in. Read it through the run block's `ticket-tracker` slot. The task text (the Teams message that started the run) fills a value the ticket leaves out; when both give one and they differ, ask.
+
+| Input | Where it comes from | Missing |
+| --- | --- | --- |
+| Jira key | Task text | Stop: fix-bug needs it |
+| Project | The ticket: a project name or ID, as QA saw it | Ask the user in `questions.md`; only the sim and fake tiers can run meanwhile |
+| AI environment | The ticket, for example `forecast` | Same as project |
+| Screen and steps | The ticket's repro steps | Draft them from the ticket and mark them drafted |
+
+Write the four values and their sources at the top of the run's notes. Never guess a project or an environment.
+
+**QA environments only.** Pull only from a QA or QA-internal environment. Those hold no customer data. If the environment named is a customer environment, or you can't tell, stop and ask; never pull customer data.
+
+## 2. Pick the tier: real data first
+
+Reproduce on the reporter's real project whenever you can. Real data and a real engine answer are the evidence a reviewer trusts; a fake backend only shows what someone thought the engine would say. Move down a tier only when the one above can't run here or can't go red, and say why.
+
+| Tier | Backend | Use it for |
+| --- | --- | --- |
+| **Project** | The Docker Xperiflow stack plus the reporter's project, pulled from the AI environment | The default when the ticket names a project and environment: any Synapse or Xperiflow bug QA saw on that project |
+| **Sim** | The Docker Xperiflow stack with a sim (`pennyblack_fast`) | Bugs that need a real engine answer but no particular project, or while the project tier can't run on this machine |
+| **Fake** | Synapse's `e2e/fake-xperiflow` (hermetic, MSW handlers, port 4010) | Last resort, for a Synapse display bug neither real tier can put on screen. Every screenshot from it is labelled `fake backend`, and the reply says why the real tiers couldn't reproduce it |
+
+## 3. Bring the tier up
+
+**Docker stack (project and sim tiers).** Follow xperiflow's `xpf-cloud-agent-setup` skill (`.claude/skills/xpf-cloud-agent-setup/SKILL.md` in the xperiflow repo) for Docker SQL, the image and the caller. It writes `container.env` from the Cloud Agent's secrets. Then start Synapse with the `os-test-ui` skill's script on Linux (`skills/os-test-ui/scripts/stack.sh up <name> <synapse worktree> <port> <run dir>`, backend `http://127.0.0.1:11177`) or `stack.ps1` on Windows. [synapse-stack.md](../os-test-ui/references/synapse-stack.md) covers what the cloud VM injects and why the script clears it.
+
+**Project tier.** Then run xperiflow's `xpf-cloud-pull` skill (Kyber's [`xpf-cloud-pull`](../xpf-cloud-pull/SKILL.md) says where to find it) with `--source-env <AI environment>` and `--project-ids <id>`, every check in its "Version check" and "Before the pull" sections included.
+
+- **Config files from secrets.** The pull reads only two files at the xperiflow repo root, `.env` and `.env.cloud.<env>`; it never reads environment variables. On a Cloud Agent the values arrive as injected secrets, so write both files from them (the keys `environment/cloud_sync/config.py` requires: `SQL_USER`, `FRAMEWORK_DATABASE_*`, `AZURE_STORAGE_*`, `SITE_NAME`, ... for `.env`; `CLOUD_SQL_SERVER`, `CLOUD_SQL_USER`, `CLOUD_SQL_PASSWORD`, `CLOUD_*_DATABASE_SCHEMA`, `CLOUD_STORAGE_ACCOUNT_NAME`, `CLOUD_SITE_NAME`, `CLOUD_AZURE_SUBSCRIPTION_ID`, `CLOUD_AZURE_RESOURCE_GROUP` for `.env.cloud.<env>`). `.env` points at the Docker SQL (`localhost,14330`, the `sa` login from `container.env`). Report any key with no secret by name and stop. Never print either file.
+- **Firewall: ask first, remove after.** The pull's `preflight` step adds a temporary firewall rule (`dev-pull-<user>`) for this machine's public IP on the cloud SQL server and its storage account, and `teardown` removes it. Before the pull, tell the user the IP and the server and ask to add it. When Azure refuses (no rights on that environment, a 403 on storage, `az` not signed in), stop and show the user the redacted error and which permission is missing; never grant yourself access. If a run stops before `teardown`, say the rule may still be there and offer to remove it.
+- **Windows only today.** The pull downloads `sqlpackage.exe`, imports with Windows authentication (`Trusted_Connection`), backs up to a host path and restarts Windows services; the cloud VM's Docker SQL takes only SQL authentication. On a Linux VM, stop here, write `project tier not available on Linux yet` in the run's notes, and drop to the sim tier. Don't patch the pull from inside a bug run.
+
+**Sim tier.** Run the sim from `xpf-cloud-agent-setup` Phase 6, then seed whatever state the ticket needs on the engine, as os-test-ui step 4 describes ([procedure.md](../os-test-ui/references/procedure.md)) (readable labels such as `North Region`, `Store 0042`).
+
+**Fake tier.** Follow the Synapse repo's `e2e/README.md` ("Hermetic suite"). Add a scenario in `e2e/fake-xperiflow/scenarios.ts` that returns the state the ticket describes, with readable labels. The red spec goes in `e2e/hermetic/<screen>.spec.ts`.
+
+## 4. Screenshots
+
+- **Before.** When the red spec fails on the bug, capture the screen showing it with the harness's settled-UI rules ([specs.md](../os-test-ui/references/specs.md); open menus fully visible, no animation running). Name it `before-<jira key>-<what>.png`.
+- **After.** fix-bug step 6 reruns the same spec on the fixed branch; capture the same screen as `after-<jira key>-<what>.png`.
+- View every image before it goes anywhere, and write one plain sentence per image saying what it shows and which tier produced it.
+- Posting is Kyber `open-pr` step 5: one `gh pr comment --attach` comment under the user's token, checked in `body_html`. A cloud worker whose `gh` is read-only hands the files and the command to the coordinator.
+
+## 5. Clean up
+
+Stop only what this run started (`stack.sh down`, the fake's process, the caller tmux session). Leave the Docker stack up when the run might continue; say so in the reply. Never print `container.env`, `.env.cloud.*` or a `-v` pull log.
