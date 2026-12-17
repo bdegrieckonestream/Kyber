@@ -2,6 +2,14 @@
 
 One section per plugin release, one line per item bump. Plugin versions follow SemVer: major for a router or `config/schema.json` `schemaVersion` change, minor for a new or changed playbook or a new skill, patch for small skill fixes.
 
+## 0.18.1
+
+fix-bug's project-tier repro helps a developer set up the cloud pull correctly. A read-only preflight, `skills/xpf-cloud-pull/scripts/check_cloud_pull.ps1`, checks each prerequisite in the Confluence how-to "(XPF) How-to: Use xpf-cloud-pull skill" (page 2908880901, version 9): Windows, the xperiflow checkout and its framework version, `sqlpackage` 170.3.93.6+ in `bin\`, `az`, `azcopy`, `sqlcmd`, `.env`'s `FRAMEWORK_DATABASE_RESOURCE`, the nine `CLOUD_*` keys of `.env.cloud.<env>` (case of `CLOUD_SITE_NAME`, `sgds<env><instance>` storage name), disk, `az login`, key vault `kvaisqa2`, resource group, storage access, public IP and local SQL Server. Each gap prints its fix, or an `ASK` for the user, and the page link. It never prints a value.
+
+- skill `xpf-cloud-pull` v1 → v2: step 3 runs the preflight and brings each `FAIL` fix and `ASK` question to the user before following xperiflow's own skill; warns that `-v` logs hold the storage key; links the how-to's Pitfalls and the xperiflow pitfalls worklog. Description says it checks prerequisites.
+- skill `os-bug-repro` v2 → v3: the project tier runs the preflight first; the config-files bullet now matches the how-to (`.env.cloud.<env>` template keys, `.env`'s `FRAMEWORK_DATABASE_RESOURCE` with Windows authentication, `kvaisqa2` credentials) instead of pointing `.env` at the Docker SQL, which the Windows-authentication import can't use (description still accurate).
+- Tests: `tests/test_check_cloud_pull.py` (pwsh, `-Offline`: a complete file passes with no value printed, missing keys and key vault placeholders, credentials outside `aisqa2`, site name case and storage name, missing file, no checkout).
+
 ## 0.18.0
 
 UI proof installs Playwright when it's missing instead of skipping the proof. A new preflight, `skills/kyber/scripts/ensure_playwright.sh` and `.ps1`, finds Playwright for a folder (its installed copy, else the version its `package-lock.json` or `package.json` pins, else latest), installs a missing package into a cache outside the repo (`KYBER_PLAYWRIGHT_HOME`, default `~/.cache/kyber-playwright` or `%LOCALAPPDATA%\kyber-playwright`; `--install-here` only for a folder Kyber owns), installs Chromium (`--with-deps` on Linux with root or passwordless sudo), launches it once, and prints `PLAYWRIGHT_DIR=`. When it can't, it stops with `Not ready` and the reason (no network, no permission or sudo, disk full, missing system libraries). `--check` only detects.
