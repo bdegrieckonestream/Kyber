@@ -103,6 +103,8 @@ def az_env(tmp_path: Path) -> dict[str, str]:
         STUB_AZ_SUFFIX=SECRET,
         STUB_AZ_SUBS=SUB,
         STUB_DNS=json.dumps(DNS),
+        STUB_EGRESS_IP="3.41.220.95",
+        STUB_CURSOR_IPS="offline",
     )
     return env
 
@@ -370,7 +372,7 @@ def test_the_check_skips_azure_when_the_environment_supplies_everything(tmp_path
     result = check(checkout(tmp_path, None), map_file, offline=False, env=az_env)  # pragma: allowlist secret
     assert lines(result, "OK", "environment") and not lines(result, "", "key vault")
     log = az_log(tmp_path)
-    assert "keyvault" not in log and "rest --method" not in log and SECRET not in result.stdout
+    assert "SQLUser" not in log and "SQL-USER" not in log and "rest --method" not in log and SECRET not in result.stdout
 
 
 def test_environment_variables_for_another_environment_fail(tmp_path, map_file, az_env):
@@ -395,9 +397,250 @@ def test_the_shipped_map_holds_hints_only():
     shipped = json.loads((SKILL / "environments.json").read_text())["environments"]
     assert shipped["aisqa2-ais2"]["vault"] == "kvaisqa2" and shipped["aisqa2-ais2"]["secrets"] == SECRET_NAMES
     aistage = shipped["aistage-ais1"]
-    assert aistage["vault"] == "kv-cs-aistage-ais1"
-    assert aistage["secrets"] == {"CLOUD_SQL_USER": "XPERIFLOW-SQL-USER", "CLOUD_SQL_PASSWORD": "XPERIFLOW-SQL-PASSWORD"}
+    assert aistage["vault"] == "kvaisqa2"
+    assert aistage["secrets"] == {"CLOUD_SQL_USER": "AISTAGE-AIS1-SQL-USER", "CLOUD_SQL_PASSWORD": "AISTAGE-AIS1-SQL-PASSWORD"}
     assert shipped["stulab26-ais1"]["kind"] != "qa"  # pragma: allowlist secret
     for name, entry in shipped.items():
         assert entry.get("kind"), name
         assert "CLOUD_AZURE_SUBSCRIPTION_ID" not in entry.get("values", {}), "the subscription ID is never committed"
+
+
+# Cursor egress and the network allowlist (CursorEgress.psm1)
+
+EGRESS = SKILL / "cursor-egress.json"
+BLOCKS = {"anyrun-aws-use1-prod-tg7r": ["3.41.220.64/26"], "anyrun-aws-use1-prod-96n7": ["3.41.214.64/26"], "anyrun-aws-use2-prod-xx3j": ["3.43.77.64/26"], "anyrun-aws-usw2-prod-69uc": ["3.42.159.192/26"]}
+
+
+def ips_json(**extra: list[str]) -> str:
+    return json.dumps({"version": 1, "cloudAgents": {**BLOCKS, "us5": ["3.13.103.163/32"], **extra}})
+
+
+def test_the_shipped_allowlist_is_the_four_anyrun_blocks():
+    doc = json.loads(EGRESS.read_text())
+    assert doc["allowlisted"] == {k: v[0] for k, v in BLOCKS.items()}
+    assert doc["source"] == "https://cursor.com/docs/ips.json"
+
+
+@pytest.mark.parametrize("ip", ["3.41.220.95", "3.41.214.90", "3.43.77.70", "3.42.159.255"])
+def test_an_egress_ip_in_any_anyrun_block_is_allowlisted(tmp_path, map_file, az_env, ip):
+    az_env.update(FULL_CLOUD, STUB_EGRESS_IP=ip, STUB_CURSOR_IPS=ips_json())
+    result = check(checkout(tmp_path, None), map_file, offline=False, env=az_env)  # pragma: allowlist secret
+    [line] = lines(result, "OK", "  egress  ")
+    assert ip in line and "allowlisted" in line
+
+
+def test_an_egress_ip_outside_the_blocks_is_flagged_with_the_fix(tmp_path, map_file, az_env):
+    az_env.update(FULL_CLOUD, STUB_EGRESS_IP="3.41.220.95,3.13.103.163", STUB_CURSOR_IPS=ips_json())
+    result = check(checkout(tmp_path, None), map_file, offline=False, env=az_env)  # pragma: allowlist secret
+    assert lines(result, "OK", "3.41.220.95 is in 3.41.220.64/26")
+    [line] = lines(result, "WARN", "  egress  ")
+    assert "3.13.103.163 is outside the allowlisted Cursor blocks" in line and "legacy cluster us5" in line
+    assert "40615" in line and "AuthorizationFailure" in line and "ForbiddenByFirewall" not in line
+
+
+def test_an_egress_ip_with_no_live_list_is_still_flagged(tmp_path, map_file, az_env):
+    az_env.update(FULL_CLOUD, STUB_EGRESS_IP="3.41.221.10")
+    result = check(checkout(tmp_path, None), map_file, offline=False, env=az_env)  # pragma: allowlist secret
+    [line] = lines(result, "WARN", "  egress  ")
+    assert "outside the allowlisted" in line and "ForbiddenByFirewall" in line
+
+
+def test_a_non_cursor_ip_is_not_flagged(tmp_path, map_file, az_env):
+    az_env.update(FULL_CLOUD, STUB_EGRESS_IP="203.0.113.7", STUB_CURSOR_IPS=ips_json())
+    result = check(checkout(tmp_path, None), map_file, offline=False, env=az_env)  # pragma: allowlist secret
+    assert lines(result, "OK", "  egress  ") and "not a Cursor cloud-agent address" in result.stdout and not lines(result, "WARN", "  egress  ")
+
+
+def test_rotated_published_blocks_warn(tmp_path, map_file, az_env):
+    az_env.update(FULL_CLOUD, STUB_CURSOR_IPS=ips_json(**{"anyrun-aws-euw1-prod-new1": ["3.50.0.64/26"]}))
+    result = check(checkout(tmp_path, None), map_file, offline=False, env=az_env)  # pragma: allowlist secret
+    assert lines(result, "WARN", "cursor ranges") and "anyrun-aws-euw1-prod-new1=3.50.0.64/26" in result.stdout
+
+
+# Storage access: the error code names the fix
+
+
+@pytest.mark.parametrize(
+    "mode, expected",
+    [
+        ("mismatch", ["AuthorizationPermissionMismatch", "Storage Blob Data Reader", "Owner or User Access Administrator"]),
+        ("network", ["AuthorizationFailure", "network rules", "egress line"]),
+    ],
+)
+def test_the_storage_probe_names_the_missing_data_role_or_the_network_rule(tmp_path, map_file, az_env, mode, expected):
+    with_graph(tmp_path, az_env, [], {"kvaisqa2": "ok"})
+    az_env["STUB_AZ_STORAGE"] = mode
+    result = check(checkout(tmp_path, None), map_file, offline=False, env=az_env)  # pragma: allowlist secret
+    [line] = lines(result, "WARN", "storage access")
+    assert all(e in line for e in expected), line
+
+
+def test_a_working_oauth_login_reads_storage(tmp_path, map_file, az_env):
+    with_graph(tmp_path, az_env, [], {"kvaisqa2": "ok"})
+    az_env["STUB_AZ_STORAGE"] = "ok"
+    result = check(checkout(tmp_path, None), map_file, offline=False, env=az_env)  # pragma: allowlist secret
+    assert lines(result, "OK", "storage access") and "OAuth fallback works" in result.stdout
+
+
+def test_a_vault_firewall_403_names_the_network_fix(tmp_path, map_file, az_env):
+    with_graph(tmp_path, az_env, [], {"kvaisqa2": "firewall", "kv-cs-aisqa2-ais2": "novault"})
+    result = secrets("write", checkout(tmp_path, None), map_file, "aisqa2-ais2", az_env)
+    assert result.returncode == 1
+    [line] = lines(result, "FAIL", "key vault kvaisqa2")
+    assert "ForbiddenByFirewall" in line and "egress" in line and "Cursor secret pair" in line
+
+
+def test_a_vault_rbac_403_names_the_role_and_who_can_grant_it(tmp_path, map_file, az_env):
+    with_graph(tmp_path, az_env, [], {"kvaisqa2": "novault", "kv-cs-aisqa2-ais2": "rbac"})
+    result = secrets("write", checkout(tmp_path, None), map_file, "aisqa2-ais2", az_env)
+    [line] = lines(result, "FAIL", "key vault kv-cs-aisqa2-ais2")
+    assert "ForbiddenByRbac" in line and "Key Vault Secrets User" in line and "Owner or User Access Administrator" in line
+
+
+# The per-environment storage SAS (CLOUD_STORAGE_SAS_<ENV>)
+
+SAS = "sv=2024-11-04&ss=b&srt=sco&sp=rl&se=2099-01-01T00:00:00Z&sig=c2VjcmV0LXNpZ25hdHVyZQ%3D%3D"  # pragma: allowlist secret
+SAS_VAR = "CLOUD_STORAGE_SAS_AISQA2_AIS2"
+
+
+def test_a_good_account_sas_is_probed_and_never_printed(tmp_path, map_file, az_env):
+    with_graph(tmp_path, az_env, [], {"kvaisqa2": "ok"})
+    az_env.update({SAS_VAR: SAS, "STUB_BLOB_PROBE": "ok"})
+    result = check(checkout(tmp_path, None), map_file, offline=False, env=az_env)  # pragma: allowlist secret
+    assert lines(result, "OK", "storage sas") and "lists sgdsaisqa2ais2's containers" in result.stdout
+    assert "c2VjcmV0" not in result.stdout and "sig=" not in result.stdout
+    assert "storage container list" not in az_log(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "sas, message",
+    [
+        ("sv=2024&sp=rl", "is not a SAS token"),
+        ("sv=2024&sp=r&sig=x", "lacks read and list"),
+        ("sv=2024&sp=rl&se=2020-01-01T00:00:00Z&sig=x", "expired"),
+    ],
+)
+def test_a_bad_sas_fails_offline_without_printing_it(tmp_path, map_file, sas, message):
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("AZURE_", "CLOUD_"))}
+    env[SAS_VAR] = sas
+    result = check(checkout(tmp_path, FULL_CLOUD), map_file, env=env)
+    [line] = lines(result, "FAIL", "storage sas")
+    assert message in line and "sig=x" not in result.stdout
+
+
+def test_a_rejected_sas_names_the_fix(tmp_path, map_file, az_env):
+    az_env.update(FULL_CLOUD, **{SAS_VAR: SAS, "STUB_BLOB_PROBE": "AuthenticationFailed"})
+    result = check(checkout(tmp_path, None), map_file, offline=False, env=az_env)  # pragma: allowlist secret
+    [line] = lines(result, "FAIL", "storage sas")
+    assert "AuthenticationFailed" in line and "new read/list SAS" in line
+
+
+# cloud_storage_copy.ps1
+
+COPY = SKILL / "scripts" / "cloud_storage_copy.ps1"
+AZCOPY_STUB = """import json, os, sys
+with open(os.environ["STUB_AZCOPY_LOG"], "a") as log:
+    log.write(json.dumps({"args": sys.argv[1:], "login": os.environ.get("AZCOPY_AUTO_LOGIN_TYPE", "")}) + "\\n")
+print("INFO: copying " + sys.argv[2])
+if os.environ.get("STUB_AZCOPY_FAIL"):
+    print("RESPONSE ERROR (ServiceCode=" + os.environ["STUB_AZCOPY_FAIL"] + ")")
+    sys.exit(1)
+"""
+
+
+@pytest.fixture
+def azcopy_env(tmp_path: Path, az_env: dict[str, str]) -> dict[str, str]:
+    stub = tmp_path / "azcopy_stub.py"
+    stub.write_text(AZCOPY_STUB)
+    (tmp_path / "bin" / "azcopy").write_text(f'#!/bin/sh\nexec "{sys.executable}" "{stub}" "$@"\n')
+    (tmp_path / "bin" / "azcopy").chmod(0o755)
+    az_env.update(STUB_AZCOPY_LOG=str(tmp_path / "azcopy.log"))
+    az_env.pop("AZCOPY_AUTO_LOGIN_TYPE", None)
+    return az_env
+
+
+def copy(map_file: Path, env: dict[str, str], env_name: str = "aisqa2-ais2", *containers: str):
+    return run(COPY, "-SourceEnv", env_name, "-Container", ",".join(containers or ("site-name-hash-abc-data",)), "-Destination", "/tmp/blobs", "-Map", str(map_file), env=env)
+
+
+def azcopy_calls(tmp_path: Path) -> list[dict]:
+    return [json.loads(l) for l in (tmp_path / "azcopy.log").read_text().splitlines()]
+
+
+def test_copy_uses_the_sas_when_set_and_never_prints_it(tmp_path, map_file, azcopy_env):
+    azcopy_env[SAS_VAR] = SAS
+    result = copy(map_file, azcopy_env)
+    assert result.returncode == 0, result.stdout
+    [call] = azcopy_calls(tmp_path)
+    assert call["args"][1] == f"https://sgdsaisqa2ais2.blob.core.windows.net/site-name-hash-abc-data?{SAS}"
+    assert call["login"] == "" and f"SAS from {SAS_VAR}" in result.stdout
+    assert "c2VjcmV0" not in result.stdout and "<SAS not shown>" in result.stdout
+
+
+def test_copy_falls_back_to_the_az_login_without_a_sas(tmp_path, map_file, azcopy_env):
+    result = copy(map_file, azcopy_env)
+    assert result.returncode == 0, result.stdout
+    [call] = azcopy_calls(tmp_path)
+    assert call["args"][1] == "https://sgdsaisqa2ais2.blob.core.windows.net/site-name-hash-abc-data" and call["login"] == "AZCLI"
+
+
+def test_copy_failure_names_the_storage_fix(tmp_path, map_file, azcopy_env):
+    azcopy_env["STUB_AZCOPY_FAIL"] = "AuthorizationPermissionMismatch"
+    result = copy(map_file, azcopy_env)
+    assert result.returncode == 1
+    [line] = lines(result, "FAIL", "copy")
+    assert "Storage Blob Data Reader" in line and "CLOUD_STORAGE_SAS_<ENV>" in line
+
+
+def test_copy_keeps_the_qa_gate_and_rejects_bad_container_names(tmp_path, map_file, azcopy_env):
+    assert "marked kind: prod" in copy(map_file, azcopy_env, "prodenv-ais1").stdout
+    bad = copy(map_file, azcopy_env, "aisqa2-ais2", "../etc")
+    assert bad.returncode == 1 and "is not a container name" in bad.stdout
+    assert not (tmp_path / "azcopy.log").exists()
+
+
+# The SAS from kvaisqa2 (CLOUD-STORAGE-SAS-<ENV>), after the variable and before OAuth
+
+
+def test_the_preflight_finds_the_vault_sas_by_id_only(tmp_path, map_file, az_env):
+    with_graph(tmp_path, az_env, [], {"kvaisqa2": "ok"})
+    az_env["STUB_AZ_SAS"] = SAS
+    result = check(checkout(tmp_path, None), map_file, offline=False, env=az_env)  # pragma: allowlist secret
+    assert lines(result, "OK", "storage sas") and "kvaisqa2/CLOUD-STORAGE-SAS-AISQA2-AIS2 exists" in result.stdout
+    log = az_log(tmp_path)
+    assert "--name CLOUD-STORAGE-SAS-AISQA2-AIS2 --query id" in log and "CLOUD-STORAGE-SAS-AISQA2-AIS2 --query value" not in log
+    assert "storage container list" not in log and "c2VjcmV0" not in result.stdout
+
+
+def test_the_preflight_warns_and_falls_back_to_oauth_without_a_vault_sas(tmp_path, map_file, az_env):
+    with_graph(tmp_path, az_env, [], {"kvaisqa2": "ok"})
+    result = check(checkout(tmp_path, None), map_file, offline=False, env=az_env)  # pragma: allowlist secret
+    assert lines(result, "WARN", "storage sas") and "no secret CLOUD-STORAGE-SAS-AISQA2-AIS2 in kvaisqa2" in result.stdout
+    assert "storage container list" in az_log(tmp_path)
+
+
+def test_the_variable_wins_over_the_vault(tmp_path, map_file, azcopy_env):
+    with_graph(tmp_path, azcopy_env, [], {"kvaisqa2": "ok"})
+    azcopy_env.update({SAS_VAR: SAS, "STUB_AZ_SAS": "sv=1&sp=rl&sig=fromvault"})
+    result = copy(map_file, azcopy_env)
+    assert result.returncode == 0, result.stdout
+    assert azcopy_calls(tmp_path)[0]["args"][1].endswith(SAS) and "keyvault" not in az_log(tmp_path)
+
+
+def test_copy_reads_the_vault_sas_when_no_variable_and_never_prints_it(tmp_path, map_file, azcopy_env):
+    with_graph(tmp_path, azcopy_env, [], {"kvaisqa2": "ok"})
+    azcopy_env["STUB_AZ_SAS"] = SAS
+    result = copy(map_file, azcopy_env, "aistage-ais1")
+    assert result.returncode == 0, result.stdout
+    [call] = azcopy_calls(tmp_path)
+    assert call["args"][1] == f"https://sgdsaistageais1.blob.core.windows.net/site-name-hash-abc-data?{SAS}" and call["login"] == ""
+    assert "--vault-name kvaisqa2 --name CLOUD-STORAGE-SAS-AISTAGE-AIS1 --query value" in az_log(tmp_path)
+    assert "SAS from kvaisqa2/CLOUD-STORAGE-SAS-AISTAGE-AIS1" in result.stdout and "c2VjcmV0" not in result.stdout
+
+
+def test_copy_falls_back_to_oauth_when_the_vault_denies(tmp_path, map_file, azcopy_env):
+    with_graph(tmp_path, azcopy_env, [], {"kvaisqa2": "firewall"})
+    result = copy(map_file, azcopy_env)
+    assert result.returncode == 0, result.stdout
+    assert lines(result, "WARN", "storage sas") and "ForbiddenByFirewall" in result.stdout
+    assert azcopy_calls(tmp_path)[0]["login"] == "AZCLI"

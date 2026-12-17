@@ -1,0 +1,21 @@
+{
+  "about": "Cursor cloud-agent egress and what Azure allows, for scripts/CursorEgress.psm1 (this skill's preflight and synapse-live-env's check). allowlisted holds the four anyrun /26 blocks current cloud agents egress from, from Cursor's published list at the snapshot date; Azure allows them on the resources under resources. The vaults also allow the older us1-us7(p) clusters' /32 addresses (legacyOnVaultsOnly), which SQL and storage do not. The scripts fetch the live list, flag an egress IP outside the blocks, and WARN when the published anyrun blocks change. See README.md, Cloud agents: network and roles.",
+  "source": "https://cursor.com/docs/ips.json",
+  "snapshot": "2026-12-17T14:24Z",
+  "allowlisted": {
+    "anyrun-aws-use1-prod-tg7r": "3.41.220.64/26",
+    "anyrun-aws-use1-prod-96n7": "3.41.214.64/26",
+    "anyrun-aws-use2-prod-xx3j": "3.43.77.64/26",
+    "anyrun-aws-usw2-prod-69uc": "3.42.159.192/26"
+  },
+  "resources": [
+    "SQL rules on sql-ds-aistage-ais1 and sql-ds-aisqa2-ais2",
+    "storage IP rules on sgdsaisqa2ais2",
+    "vault IP rules on kvaisqa2, kv-cust-aistage and kv-cust-wandb1"
+  ],
+  "legacyOnVaultsOnly": "the us1-us7(p) /32 addresses in the source (416 on the snapshot date)",
+  "openToAllNetworks": [
+    "sgdsaistageais1 (storage, all networks)",
+    "kv-cs-aistage-ais1 (vault, no network ACL)"
+  ]
+}

@@ -26,6 +26,7 @@ param(
 )
 $ErrorActionPreference = 'Continue'
 Import-Module (Join-Path $PSScriptRoot 'CloudPullDiscovery.psm1') -Force
+Import-Module (Join-Path $PSScriptRoot 'CursorEgress.psm1') -Force
 $howTo = 'https://datasensesoftware.atlassian.net/wiki/spaces/AIENG/pages/2908880901/XPF+How-to+Use+xpf-cloud-pull+skill'
 $script:failed = $false # pragma: allowlist secret
 function Report([string]$Level, [string]$What, [string]$Detail) {
@@ -146,27 +147,31 @@ if ($drive -and $drive.Free) {
 }
 
 # Azure, network, SQL
+$account = $cloud['CLOUD_STORAGE_ACCOUNT_NAME']
+$sasInfo = Resolve-CloudStorageSas -SourceEnv $SourceEnv
 if ($Offline) {
+  if ($account -and $sasInfo.Sas) { $row = Test-CloudStorageSas -Sas $sasInfo.Sas -Source $sasInfo.Source -Account $account -Offline; Report @row }
   Report SKIP 'azure, network, sql' '-Offline: run again without it before the pull'
 } else {
+  $ips = @(Get-EgressIps)
+  foreach ($row in (Get-CursorEgressReport -Ips $ips)) { Report @row }
+  if ($account -and -not $sasInfo.Sas -and $user) { $sasInfo = Resolve-CloudStorageSas -SourceEnv $SourceEnv -Vault -IdOnly }
+  if ($account -and $sasInfo.Sas -eq '<in vault>') { Report OK 'storage sas' "$($sasInfo.Source) exists and $user can read it (value not read); cloud_storage_copy.ps1 copies with it" }
+  elseif ($account -and $sasInfo.Sas) { $row = Test-CloudStorageSas -Sas $sasInfo.Sas -Source $sasInfo.Source -Account $account; Report @row }
+  elseif ($account -and $sasInfo.Note) { Report WARN 'storage sas' "$($sasInfo.Note); without $(Get-CloudStorageSasVar $SourceEnv) or that secret, azcopy falls back to OAuth (README.md, Storage SAS)" }
+  $hasSas = [bool]$sasInfo.Sas
   if ($user) {
-    $sub = $cloud['CLOUD_AZURE_SUBSCRIPTION_ID']; $rg = $cloud['CLOUD_AZURE_RESOURCE_GROUP']; $account = $cloud['CLOUD_STORAGE_ACCOUNT_NAME']
+    $sub = $cloud['CLOUD_AZURE_SUBSCRIPTION_ID']; $rg = $cloud['CLOUD_AZURE_RESOURCE_GROUP']
     if ($sub -and $rg) {
       $g = Invoke-Az group show --name $rg --subscription $sub --query name -o tsv
       if ($g.Ok) { Report OK 'resource group' "can read $rg; the [preflight] firewall and storage rules can run as $user" }
       else { Report WARN 'resource group' "cannot read $rg as $user (no management-plane role), so the [preflight] SQL firewall rule and storage network rule can't be added by this identity. The cloud SQL server and storage block public IPs, so the pull needs a human with management rights to run those steps, or --copy-via-caller-vm for storage. Discovery and the SQL login do not need this (README.md, The pull's own Azure steps)" }
     }
-    if ($sub -and $rg -and $account) {
-      $keys = & az storage account keys list --account-name $account --resource-group $rg --subscription $sub --query 'length(@)' -o tsv 2>$null
-      if ($keys) { Report OK 'storage access' "can list $account's keys, so SAS tokens can be minted (keys not shown)" }
-      else {
-        $roles = & az role assignment list --assignee $user --include-inherited --scope "/subscriptions/$sub/resourceGroups/$rg/providers/Microsoft.Storage/storageAccounts/$account" --query '[].roleDefinitionName' -o tsv 2>$null
-        if ($roles -match 'Storage Blob Data (Reader|Contributor|Owner)') { Report OK 'storage access' "Storage Blob Data role on $account" }
-        else { Report WARN 'storage access' "cannot list $account's keys and no Storage Blob Data role on it as $user; the pull mints SAS tokens from the keys. Pull with --copy-via-caller-vm, or a human with rights runs the storage copy (README.md, The pull's own Azure steps)" }
-      }
-    }
+    $keys = if ($sub -and $rg -and $account) { & az storage account keys list --account-name $account --resource-group $rg --subscription $sub --query 'length(@)' -o tsv 2>$null }
+    if ($keys) { Report OK 'storage access' "can list $account's keys, so the pull mints its own SAS tokens (keys not shown)" }
+    elseif ($account -and -not $hasSas) { $row = Test-CloudStorageOAuth $account $user; Report @row }
   }
-  $ip = try { (Invoke-RestMethod -TimeoutSec 10 'https://api.ipify.org').ToString().Trim() } catch { '' }
+  $ip = $ips | Select-Object -First 1
   if (-not $ip) { Report FAIL 'network' 'cannot reach the internet to find this machine''s public IP; the pull needs Azure SQL and Storage' }
   else {
     $server = if ($cloud['CLOUD_SQL_SERVER']) { $cloud['CLOUD_SQL_SERVER'] } else { "<CLOUD_SQL_SERVER>" }
