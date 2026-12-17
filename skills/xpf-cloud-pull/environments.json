@@ -1,58 +1,31 @@
 {
-  "about": "Cloud environments the Kyber cloud pull may read from. Non-secret values are committed here; the SQL login lives in each environment's Key Vault and is read at pull time by scripts/cloud_pull_secrets.ps1. A CLOUD_* variable set in the machine's environment (a Cursor environment secret) wins over both; the subscription ID is never committed and comes from there. Only entries marked as QA are pulled. See README.md for how to add one.",
+  "about": "Optional hints and overrides for the Kyber cloud pull. scripts/CloudPullDiscovery.psm1 resolves every CLOUD_* value of an <env>-ais<N> environment from Azure (resource group, SQL server, databases, storage account, subscription, VM tags) and the SQL login from Key Vault, so an environment needs no entry here. An entry can: mark it kind: qa when Azure can't show it is internal (no SiteName tag), or refuse it (any other kind); name the vault and secret names to try first for the SQL login; and pin a key under values, which wins over discovery. A CLOUD_* variable in the machine's environment (a Cursor environment secret) wins over both. Never commit a secret or a subscription ID. See README.md.",
   "environments": {
     "aisqa2-ais2": {
       "kind": "qa",
-      "source": "Confluence how-to (XPF) How-to: Use xpf-cloud-pull skill, version 9, How to invoke",
+      "source": "Confluence how-to (XPF) How-to: Use xpf-cloud-pull skill, version 9: the SQL login is kvaisqa2's PRD1SQLUser / PRD1SQLPassword, shared by every aisqa2 instance",
       "vault": "kvaisqa2",
       "secrets": {
         "CLOUD_SQL_USER": "PRD1SQLUser",
         "CLOUD_SQL_PASSWORD": "PRD1SQLPassword"
-      },
-      "values": {
-        "CLOUD_SQL_SERVER": "sql-ds-aisqa2-ais2.database.windows.net",
-        "CLOUD_FRAMEWORK_DATABASE_SCHEMA": "sqldb-ds-AIS2-framework",
-        "CLOUD_DATASOURCES_DATABASE_SCHEMA": "sqldb-ds-AIS2-datasources",
-        "CLOUD_SITE_NAME": "aisqa2.onestreamtest.com-AIS2",
-        "CLOUD_STORAGE_ACCOUNT_NAME": "sgdsaisqa2ais2",
-        "CLOUD_AZURE_RESOURCE_GROUP": "rg-ds-aisqa2-AIS2",
-        "CLOUD_AZURE_SUBSCRIPTION_ID": null
-      },
-      "todo": "CLOUD_AZURE_SUBSCRIPTION_ID is not committed: set it as a secret in the Cursor environment for aisqa2 (Ben has it; the how-to's template has it too)."
-    },
-    "xpfwtest": {
-      "kind": "qa",
-      "todo": "Named in the how-to as a pull source, with no values. Ask Ben for its vault, secret names and values, then fill this entry."
-    },
-    "stulab26-ais1": {
-      "kind": "unknown",
-      "todo": "Named in the how-to as a pull source. Ask Ben whether it is a QA environment and for its vault, secret names and values."
+      }
     },
     "aistage-ais1": {
       "kind": "qa",
-      "source": "Ben (2026-12-17): ai-stage counts as QA. SQL server and vault from onestream-python PR #710 and AIENG-32156; host aistage.onestreamtest.com (AIS ais1) from the AIENG Forecast bug reports.",
+      "source": "Ben (2026-12-17): ai-stage counts as QA. Vault and secret names from onestream-python PR #710 and AIENG-32156 (the legacy kvaistage login is rejected there).",
       "vault": "kv-cs-aistage-ais1",
       "secrets": {
         "CLOUD_SQL_USER": "XPERIFLOW-SQL-USER",
         "CLOUD_SQL_PASSWORD": "XPERIFLOW-SQL-PASSWORD"
-      },
-      "values": {
-        "CLOUD_SQL_SERVER": "sql-ds-aistage-ais1.database.windows.net",
-        "CLOUD_FRAMEWORK_DATABASE_SCHEMA": "sqldb-ds-AIS1-framework",
-        "CLOUD_DATASOURCES_DATABASE_SCHEMA": "sqldb-ds-AIS1-datasources",
-        "CLOUD_SITE_NAME": "aistage.onestreamtest.com-AIS1",
-        "CLOUD_STORAGE_ACCOUNT_NAME": "sgdsaistageais1",
-        "CLOUD_AZURE_RESOURCE_GROUP": "rg-ds-aistage-AIS1",
-        "CLOUD_AZURE_SUBSCRIPTION_ID": null
-      },
-      "unverified": [
-        "CLOUD_FRAMEWORK_DATABASE_SCHEMA",
-        "CLOUD_DATASOURCES_DATABASE_SCHEMA",
-        "CLOUD_SITE_NAME",
-        "CLOUD_STORAGE_ACCOUNT_NAME",
-        "CLOUD_AZURE_RESOURCE_GROUP"
-      ],
-      "todo": "CLOUD_AZURE_SUBSCRIPTION_ID is not committed: set it as a secret in the Cursor environment for ai-stage (Ben has it). The keys under unverified come from naming conventions (onestream_db AzureConventions, sgds<env><instance>) and have not been checked in Azure; confirm them before the first pull, and whether the SQL server and storage account accept a public-IP firewall rule."
+      }
+    },
+    "xpfwtest": {
+      "kind": "qa",
+      "todo": "Named in the how-to as a pull source. Its name is not <env>-ais<N>, so discovery can't derive its resources: ask Ben for its <env>-ais<N> name, or pin its values here."
+    },
+    "stulab26-ais1": {
+      "kind": "unknown",
+      "todo": "Named in the how-to as a pull source. Refused until Ben confirms it is a QA environment; then mark it kind: qa (its resources are discovered)."
     }
   }
 }
