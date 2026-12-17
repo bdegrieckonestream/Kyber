@@ -577,6 +577,13 @@ def test_copy_uses_the_sas_when_set_and_never_prints_it(tmp_path, map_file, azco
     assert "c2VjcmV0" not in result.stdout and "<SAS not shown>" in result.stdout
 
 
+def test_copy_takes_a_comma_list_through_pwsh_file(tmp_path, map_file, azcopy_env):
+    azcopy_env[SAS_VAR] = SAS
+    result = copy(map_file, azcopy_env, "aisqa2-ais2", "site-name-hash-abc-one", "site-name-hash-abc-two")
+    assert result.returncode == 0, result.stdout
+    assert [c["args"][1].split("?")[0].rsplit("/", 1)[1] for c in azcopy_calls(tmp_path)] == ["site-name-hash-abc-one", "site-name-hash-abc-two"]
+
+
 def test_copy_falls_back_to_the_az_login_without_a_sas(tmp_path, map_file, azcopy_env):
     result = copy(map_file, azcopy_env)
     assert result.returncode == 0, result.stdout
@@ -644,3 +651,170 @@ def test_copy_falls_back_to_oauth_when_the_vault_denies(tmp_path, map_file, azco
     assert result.returncode == 0, result.stdout
     assert lines(result, "WARN", "storage sas") and "ForbiddenByFirewall" in result.stdout
     assert azcopy_calls(tmp_path)[0]["login"] == "AZCLI"
+
+
+# cloud_pull.ps1: the pull with --skip-container-copy plus the SAS copy, or the pull alone without a SAS
+
+PULL = SKILL / "scripts" / "cloud_pull.ps1"
+LOCAL_KEY = "bG9jYWwta2V5LW5ldmVyLXByaW50ZWQ="  # pragma: allowlist secret
+LOCAL_SITE = "MYPC-local"
+CLOUD_SITE = "aistage.onestreamtest.com-AIS1"
+STUB_PULL = """import json, os, sys
+with open(os.environ["STUB_PULL_LOG"], "a") as log:
+    log.write(json.dumps(sys.argv[1:]) + "\\n")
+print("==> [teardown] Done")
+sys.exit(int(os.environ.get("STUB_PULL_EXIT", "0")))
+"""
+STUB_CONFIG = """import os
+from types import SimpleNamespace
+def load_sync_config(source_env, repo_root):
+    assert (repo_root / f".env.cloud.{source_env}").exists()
+    local = SimpleNamespace(framework_database_resource="MYPC", framework_database_schema="Xperiflow", sql_user="u", sql_password="p", site_name=os.environ["STUB_LOCAL_SITE"])
+    return SimpleNamespace(local=local, cloud=SimpleNamespace(site_name=os.environ["STUB_CLOUD_SITE"]))
+"""
+STUB_STORAGE = """import hashlib, json, os
+def compute_site_hash(site_name, length=16):
+    return hashlib.sha256(site_name.encode()).hexdigest()[:length]
+def discover_systeminfo_containers(*, server, db, user, password):
+    return [tuple(r) for r in json.loads(os.environ["STUB_SYSTEMINFO"]).get(db, [])]
+"""
+
+
+def site_hash(site: str, length: int = 16) -> str:
+    import hashlib
+
+    return hashlib.sha256(site.encode()).hexdigest()[:length]
+
+
+def container(site: str, suffix: str, length: int = 16) -> str:
+    return f"site-name-hash-{site_hash(site, length)}-{suffix}"
+
+
+def pull_checkout(tmp_path: Path) -> Path:
+    repo = checkout(tmp_path, {"CLOUD_SQL_SERVER": "sql-ds-aistage-ais1.database.windows.net"}, env="aistage-ais1")
+    sync = repo / "environment" / "cloud_sync"
+    (sync / "pull_from_cloud.py").write_text(STUB_PULL)
+    (sync / "config.py").write_text(STUB_CONFIG)
+    (sync / "storage_copy.py").write_text(STUB_STORAGE)
+    (repo / ".env").write_text(f"FRAMEWORK_DATABASE_RESOURCE=MYPC\nAZURE_STORAGE_ACCOUNT_NAME=sglocaldev\nAZURE_STORAGE_CONNECTION_STRING=DefaultEndpointsProtocol=https;AccountName=sglocaldev;AccountKey={LOCAL_KEY};EndpointSuffix=core.windows.net\n")
+    return repo
+
+
+@pytest.fixture
+def pull_env(tmp_path: Path, azcopy_env: dict[str, str]) -> dict[str, str]:
+    rows = {
+        "Xperiflow": [["FrameworkSiteConfigContext", container(LOCAL_SITE, "framework")]],
+        "FOR_12": [["ProjectSiteConfigContext", container(LOCAL_SITE, "project", 8)], ["Other", container(LOCAL_SITE, "framework")]],
+    }
+    azcopy_env.update(STUB_PULL_LOG=str(tmp_path / "pull.log"), STUB_LOCAL_SITE=LOCAL_SITE, STUB_CLOUD_SITE=CLOUD_SITE, STUB_SYSTEMINFO=json.dumps(rows))
+    return azcopy_env
+
+
+def cloud_pull(repo: Path, map_file: Path, env: dict[str, str], *extra: str, any_os: bool = True):  # pragma: allowlist secret
+    flags = ["-AllowNonWindows"] if any_os else []
+    return run(PULL, "-Xperiflow", str(repo), "-SourceEnv", "aistage-ais1", "-ProjectIds", "12", "-Python", sys.executable, "-Map", str(map_file), *flags, *extra, env=env)
+
+
+def pull_calls(tmp_path: Path) -> list[list[str]]:
+    path = tmp_path / "pull.log"
+    return [json.loads(l) for l in path.read_text().splitlines()] if path.exists() else []
+
+
+SAS_STAGE = "CLOUD_STORAGE_SAS_AISTAGE_AIS1"
+
+
+def test_with_a_sas_the_pull_skips_storage_and_kyber_copies_into_the_local_containers(tmp_path, map_file, pull_env):
+    pull_env[SAS_STAGE] = SAS
+    result = cloud_pull(pull_checkout(tmp_path), map_file, pull_env)
+    assert result.returncode == 0, result.stdout
+    [args] = pull_calls(tmp_path)
+    assert args[:4] == ["--source-env", "aistage-ais1", "--project-ids", "12"]
+    assert args[-1] == "--skip-container-copy"
+    calls = azcopy_calls(tmp_path)
+    assert [(c["args"][1].split("?")[0], c["args"][2].split("?")[0]) for c in calls] == [
+        (f"https://sgdsaistageais1.blob.core.windows.net/{container(CLOUD_SITE, 'framework')}", f"https://sglocaldev.blob.core.windows.net/{container(LOCAL_SITE, 'framework')}"),
+        (f"https://sgdsaistageais1.blob.core.windows.net/{container(CLOUD_SITE, 'project', 8)}", f"https://sglocaldev.blob.core.windows.net/{container(LOCAL_SITE, 'project', 8)}"),
+    ]
+    assert all(c["args"][1].endswith(SAS) and "sig=ZHN0" in c["args"][2] for c in calls)
+    assert f"storage container create --name {container(LOCAL_SITE, 'framework')}" in az_log(tmp_path)
+    for secret in ("c2VjcmV0", LOCAL_KEY, "ZHN0LXNpZw"):
+        assert secret not in result.stdout
+
+
+def test_without_a_sas_the_pull_runs_unchanged_and_copies_storage_itself(tmp_path, map_file, pull_env):
+    with_graph(tmp_path, pull_env, [], {"kvaisqa2": "ok"})
+    result = cloud_pull(pull_checkout(tmp_path), map_file, pull_env, "--skip-datasources")
+    assert result.returncode == 0, result.stdout
+    [args] = pull_calls(tmp_path)
+    assert "--skip-container-copy" not in args and args[-1] == "--skip-datasources"
+    assert "the pull copies storage itself" in result.stdout and not (tmp_path / "azcopy.log").exists()
+
+
+def test_the_vault_sas_is_checked_by_id_and_read_only_by_the_copy(tmp_path, map_file, pull_env):
+    with_graph(tmp_path, pull_env, [], {"kvaisqa2": "ok"})
+    pull_env["STUB_AZ_SAS"] = SAS
+    result = cloud_pull(pull_checkout(tmp_path), map_file, pull_env)
+    assert result.returncode == 0, result.stdout
+    assert pull_calls(tmp_path)[0][-1] == "--skip-container-copy"
+    log = az_log(tmp_path)
+    assert log.index("CLOUD-STORAGE-SAS-AISTAGE-AIS1 --query id") < log.index("CLOUD-STORAGE-SAS-AISTAGE-AIS1 --query value")
+    assert len(azcopy_calls(tmp_path)) == 2 and "c2VjcmV0" not in result.stdout
+
+
+def test_a_failed_pull_copies_nothing(tmp_path, map_file, pull_env):
+    pull_env.update({SAS_STAGE: SAS, "STUB_PULL_EXIT": "3"})
+    result = cloud_pull(pull_checkout(tmp_path), map_file, pull_env)
+    assert result.returncode == 1 and lines(result, "FAIL", "pull")
+    assert not (tmp_path / "azcopy.log").exists()
+
+
+@pytest.mark.parametrize("flag", ["--copy-via-caller-vm", "--skip-container-copy"])
+def test_the_pull_s_own_storage_flags_pass_through_and_kyber_copies_nothing(tmp_path, map_file, pull_env, flag):
+    pull_env[SAS_STAGE] = SAS
+    result = cloud_pull(pull_checkout(tmp_path), map_file, pull_env, flag)
+    assert result.returncode == 0, result.stdout
+    [args] = pull_calls(tmp_path)
+    assert args.count("--skip-container-copy") == (1 if flag == "--skip-container-copy" else 0) and flag in args
+    assert not (tmp_path / "azcopy.log").exists()
+
+
+def test_a_dry_run_copies_nothing(tmp_path, map_file, pull_env):
+    pull_env[SAS_STAGE] = SAS
+    result = cloud_pull(pull_checkout(tmp_path), map_file, pull_env, "--dry-run")
+    assert result.returncode == 0, result.stdout
+    assert pull_calls(tmp_path)[0][-2:] == ["--dry-run", "--skip-container-copy"] and not (tmp_path / "azcopy.log").exists()
+
+
+def test_a_resume_maps_rows_still_on_the_cloud_hash_and_warns_on_unknown_ones(tmp_path, map_file, pull_env):
+    pull_env.update({SAS_STAGE: SAS, "STUB_SYSTEMINFO": json.dumps({"Xperiflow": [["A", container(CLOUD_SITE, "framework")], ["B", "site-name-hash-0000000000000000-x"]]})})
+    result = cloud_pull(pull_checkout(tmp_path), map_file, pull_env, "--skip-import")
+    assert result.returncode == 0, result.stdout
+    [call] = azcopy_calls(tmp_path)
+    assert call["args"][2].startswith(f"https://sglocaldev.blob.core.windows.net/{container(LOCAL_SITE, 'framework')}?")
+    assert "site-name-hash-0000000000000000-x carries neither site's hash" in result.stdout
+
+
+def test_a_failed_copy_says_to_rerun_with_skip_import(tmp_path, map_file, pull_env):
+    pull_env.update({SAS_STAGE: SAS, "STUB_AZCOPY_FAIL": "AuthorizationFailure"})
+    result = cloud_pull(pull_checkout(tmp_path), map_file, pull_env)
+    assert result.returncode == 1 and "network rules block" in result.stdout and "--skip-import" in result.stdout
+
+
+def test_a_bad_sas_stops_before_the_pull(tmp_path, map_file, pull_env):
+    pull_env[SAS_STAGE] = "sv=2024&sp=r&sig=abc"  # pragma: allowlist secret
+    result = cloud_pull(pull_checkout(tmp_path), map_file, pull_env)
+    assert result.returncode == 1 and "lacks read and list" in result.stdout and not pull_calls(tmp_path)
+
+
+def test_linux_fails_clearly_and_names_the_other_tiers(tmp_path, map_file, pull_env):
+    if os.name == "nt":
+        pytest.skip("checks the non-Windows gate")
+    result = cloud_pull(pull_checkout(tmp_path), map_file, pull_env, any_os=False)  # pragma: allowlist secret
+    assert result.returncode == 1 and "live environment tier" in result.stdout and not pull_calls(tmp_path)
+
+
+def test_the_qa_gate_applies_before_the_pull(tmp_path, map_file, pull_env):
+    repo = pull_checkout(tmp_path)
+    (repo / ".env.cloud.prodenv-ais1").write_text("x=1\n")
+    result = run(PULL, "-Xperiflow", str(repo), "-SourceEnv", "prodenv-ais1", "-ProjectIds", "12", "-Python", sys.executable, "-Map", str(map_file), "-AllowNonWindows", env=pull_env)
+    assert result.returncode == 1 and "marked kind: prod" in result.stdout and not pull_calls(tmp_path)

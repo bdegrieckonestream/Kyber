@@ -48,6 +48,11 @@ def main(args: list[str]) -> None:
         if mode == "missing":
             fail(f"ERROR: (ResourceGroupNotFound) Resource group '{rg}' could not be found.")
         print(rg if "name" in arg(args, "--query") else f"/subscriptions/{SUB}/resourceGroups/{rg}")
+    elif verb == "storage container" and args[2] in ("create", "generate-sas"):
+        if "AccountKey=" not in os.environ.get("AZURE_STORAGE_CONNECTION_STRING", ""):
+            fail("ERROR: Missing credentials to access storage service.")
+        if args[2] == "generate-sas":
+            print(os.environ.get("STUB_AZ_DST_SAS", "se=2099-01-01&sp=rwdlac&sv=2022-11-02&sr=c&sig=ZHN0LXNpZw%3D%3D"))
     elif verb == "storage container":
         mode = os.environ.get("STUB_AZ_STORAGE", "mismatch")
         if mode == "mismatch":
