@@ -12,7 +12,7 @@ It prints the run folder (`$run`) and saves `sources/pr.json`, `sources/pr-body.
 
 The PR's own "Test plan" or "Manual testing" lines are the best claims: they are what the author meant to check by hand.
 
-### 2. Harness (once per machine)
+### 2. Harness and Playwright preflight
 
 The Playwright runner lives outside every product repo, so a run never adds a dependency or a file to the PR:
 
@@ -21,11 +21,11 @@ if (-not (Test-Path "$home_\harness\node_modules\@playwright\test")) {
   New-Item -ItemType Directory -Force "$home_\harness" | Out-Null
   Copy-Item -Recurse -Force "$skill\scripts\harness\*" "$home_\harness\"
   Copy-Item -Force "$skill\scripts\harness\.npmrc" "$home_\harness\"
-  Push-Location "$home_\harness"; npm install --no-audit --no-fund; npx playwright install chromium; Pop-Location
 }
+& $skill\..\kyber\scripts\ensure_playwright.ps1 -Dir "$home_\harness" -InstallHere
 ```
 
-The first install takes about 2 minutes and downloads a 118 MB headless Chromium. Re-copy the harness files (not `node_modules`) whenever the skill's copies are newer; a stale `support/test.ts` breaks specs. Run folders live in `$home_\harness\runs\`, so specs resolve `@playwright/test` from the harness.
+On a Linux cloud VM: `bash $skill/../kyber/scripts/ensure_playwright.sh --dir "$home_/harness" --install-here`. The preflight installs the harness's pinned `@playwright/test` and Chromium when either is missing (`--with-deps` on Linux when it has root or passwordless sudo), then launches Chromium once. Run it before every run, not only the first: it takes a few seconds when all is in place. When it prints `Not ready`, stop and show the user its `FAIL` line and the reason it gives (no network, no sudo, disk full); never go on without screenshots or report the UI as verified. The first install takes about 2 minutes and downloads a 118 MB headless Chromium. Re-copy the harness files (not `node_modules`) whenever the skill's copies are newer; a stale `support/test.ts` breaks specs. Run folders live in `$home_\harness\runs\`, so specs resolve `@playwright/test` from the harness.
 
 ### 3. Worktrees and installs
 

@@ -2,7 +2,7 @@
 name: os-test-ui
 description: "Draft. Verify a Synapse (Next.js) UI pull request the way a developer tests it by hand, but with evidence a reviewer can trust - check out the PR and its base in separate worktrees, run both against local Xperiflow with real data, derive a coverage matrix of every feature and interaction the diff adds (each toggle state, tooltip, selector option, and data cardinality, each on a real project: seed the state on the engine when it is missing, never mock it), write claims with quoted expected results before opening a browser, prove each claim with Playwright specs (3 replays on the PR, a failing control on the base), capture screenshots, traces, and request diffs, and let a deterministic auditor write the pass/fail report. Use when the user asks to test, verify, QA, or check a Synapse PR in the browser, run os-test-ui, or produce verification evidence for a PR description. Never posts to GitHub without approval."
 metadata:
-  kyber-version: "1"
+  kyber-version: "2"
   origin: kyber
 ---
 
@@ -77,7 +77,7 @@ Budget: about 45 minutes for a plan of about 25 to 30 claims, most of it install
 
 ```
 - [ ] 1. Intake: run folder, PR and ticket snapshot
-- [ ] 2. Harness (once per machine)
+- [ ] 2. Harness and Playwright preflight (every run; stop on Not ready)
 - [ ] 3. PR and base worktrees, installs (background)
 - [ ] 4. Backend and states (read-only scouting; seed real data for missing states)
 - [ ] 5. Coverage matrix from the diff, claim plan, then freeze
