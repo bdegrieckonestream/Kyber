@@ -2,6 +2,15 @@
 
 One section per plugin release, one line per item bump. Plugin versions follow SemVer: major for a router or `config/schema.json` `schemaVersion` change, minor for a new or changed playbook or a new skill, patch for small skill fixes.
 
+## 0.18.0
+
+UI proof installs Playwright when it's missing instead of skipping the proof. A new preflight, `skills/kyber/scripts/ensure_playwright.sh` and `.ps1`, finds Playwright for a folder (its installed copy, else the version its `package-lock.json` or `package.json` pins, else latest), installs a missing package into a cache outside the repo (`KYBER_PLAYWRIGHT_HOME`, default `~/.cache/kyber-playwright` or `%LOCALAPPDATA%\kyber-playwright`; `--install-here` only for a folder Kyber owns), installs Chromium (`--with-deps` on Linux with root or passwordless sudo), launches it once, and prints `PLAYWRIGHT_DIR=`. When it can't, it stops with `Not ready` and the reason (no network, no permission or sudo, disk full, missing system libraries). `--check` only detects.
+
+- skill `kyber` v12 → v13: the `ui-proof` base fallback runs the preflight before a Playwright capture and reports its reason on `Not ready` instead of skipping the proof; adds the preflight scripts (description still accurate).
+- skill `os-test-ui` v1 → v2: step 2 runs the preflight on the harness before every run (`-InstallHere`, or `ensure_playwright.sh --install-here` on a Linux VM) and stops on `Not ready`; `check_setup.ps1` reports the harness and Chromium through the preflight's read-only `-Check`; SETUP.md says what the preflight needs (description still accurate).
+- skill `os-bug-repro` v1 → v2: section 4 runs the preflight on the Synapse worktree before the red spec, using the worktree's pinned version, and stops on `Not ready` (description still accurate).
+- Tests: `tests/test_ensure_playwright.py` (bash and pwsh: check mode installs nothing, lockfile and `package.json` pins, a copy installed in the repo, no-network and no-permission failures leave the repo untouched).
+
 ## 0.17.0
 
 The OneStream UI proof and bug-repro set, shipped in the base at the maintainer's request as well as in the OneStream layer (`bdegrieckonestream/Kyber-OneStream` at `2989b97`, with the Synapse PR #352 screenshot fixes). The base `ui-proof` fallback is unchanged; the README shows how to fill the slot with `os-test-ui`.

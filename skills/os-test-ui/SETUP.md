@@ -20,7 +20,7 @@ The check is read-only. Each line is `OK`, `WARN` (the run can go on; the line s
 | The Playwright MCP in Cursor | The agent looks at the page once to find locators, and for optional exploration | [Cursor](#cursor) |
 | Atlassian MCP (optional) | Quotes the Jira ticket's expected results; without it those claims are marked inferred | [Cursor](#cursor) |
 
-The Playwright runner itself (`@playwright/test` and a headless Chromium) is **not** something you install: the skill's step 2 installs it once, outside every repo, into `%LOCALAPPDATA%\os-test-ui\harness` (about 2 minutes, 118 MB). It uses the public npm registry, not the `@onestack` feed.
+The Playwright runner itself (`@playwright/test` and a headless Chromium) is **not** something you install: the skill's step 2 runs Kyber's preflight (`skills/kyber/scripts/ensure_playwright.ps1`, or `.sh` on Linux), which installs the harness's pinned version outside every repo, into `%LOCALAPPDATA%\os-test-ui\harness` (about 2 minutes, 118 MB), and checks that Chromium starts. It uses the public npm registry, not the `@onestack` feed, and Playwright's browser download host. Without network access to both, or on a Linux VM without sudo for Chromium's system libraries, the preflight stops with the reason and the run stops with it.
 
 ## The skill
 

@@ -77,7 +77,14 @@ if (Tool docker) {
 
 # Harness and browser
 $home_ = if ($env:OS_TEST_UI_HOME) { $env:OS_TEST_UI_HOME } else { "$env:LOCALAPPDATA\os-test-ui" }
-if (Test-Path "$home_\harness\node_modules\@playwright\test") { Report OK 'playwright harness' "$home_\harness" } else { Report WARN 'playwright harness' "not installed yet; SKILL step 2 installs it (about 2 min, 118 MB Chromium)" }
+$preflight = Join-Path $PSScriptRoot '..\..\kyber\scripts\ensure_playwright.ps1'
+if (-not (Test-Path "$home_\harness\package.json")) { Report WARN 'playwright harness' "not installed yet; SKILL step 2's preflight installs it (about 2 min, 118 MB Chromium)" }
+elseif (-not (Test-Path $preflight)) { Report WARN 'playwright harness' "no Kyber preflight at $preflight; install the kyber skill beside this one" }
+else {
+  $out = & $preflight -Dir "$home_\harness" -Check
+  if ($LASTEXITCODE -eq 0) { Report OK 'playwright harness' "$home_\harness, Chromium starts" }
+  else { Report WARN 'playwright harness' "$((@($out) -match '^FAIL' | Select-Object -First 1) -replace '^FAIL\s+', ''); SKILL step 2's preflight installs it" }
+}
 
 foreach ($port in 3310, 3311, 3299, 3298) {
   $l = Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue | Select-Object -First 1

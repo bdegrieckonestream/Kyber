@@ -2,7 +2,7 @@
 name: os-bug-repro
 description: "Draft. Bring up a OneStream backend a bug can be reproduced on, on a laptop or a Cursor Cloud Agent VM, and capture the before and after screenshots of a Synapse UI bug. Real data first: the reporter's project pulled from a QA environment via xpf-cloud-pull onto the Docker Xperiflow stack, else that stack with a sim, and Synapse's hermetic fake XperiFlow only as a last resort. Use when fix-bug or diagnosing-bugs needs a feedback loop for a Synapse or Xperiflow bug, or when asked to reproduce a QA ticket on its project and environment."
 metadata:
-  kyber-version: "1"
+  kyber-version: "2"
   origin: kyber
 ---
 
@@ -51,6 +51,7 @@ Reproduce on the reporter's real project whenever you can. Real data and a real 
 
 ## 4. Screenshots
 
+- **Playwright preflight first.** Before the red spec runs, run `bash ../kyber/scripts/ensure_playwright.sh --dir <synapse worktree>` (relative to this skill; `ensure_playwright.ps1 -Dir <worktree>` on Windows). It uses the worktree's pinned `@playwright/test` (from its lockfile) and installs it, or Chromium, when missing, in a cache outside the repo. On `Not ready`, stop and tell the user its `FAIL` line and reason (no network, no sudo); a bug with no screenshots is not reproduced.
 - **Before.** When the red spec fails on the bug, capture the screen showing it with the harness's settled-UI rules ([specs.md](../os-test-ui/references/specs.md); open menus fully visible, no animation running). Name it `before-<jira key>-<what>.png`.
 - **After.** fix-bug step 6 reruns the same spec on the fixed branch; capture the same screen as `after-<jira key>-<what>.png`.
 - View every image before it goes anywhere, and write one plain sentence per image saying what it shows and which tier produced it.
