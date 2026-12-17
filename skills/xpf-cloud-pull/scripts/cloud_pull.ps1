@@ -59,7 +59,10 @@ function Find-PyxperiflowPython {
   $roots | ForEach-Object { Join-Path $_ $rel } | Where-Object { Test-Path $_ -PathType Leaf } | Select-Object -First 1
 }
 
-$linux = if ($Platform -eq 'auto') { $env:OS -ne 'Windows_NT' } else { $Platform -eq 'linux' }
+$onWindows = $env:OS -eq 'Windows_NT'
+$cloudAgent = Test-CursorCloudAgent
+# Off Windows, and on any cloud agent (xperiflow's Windows import adds a SQL firewall rule), Kyber imports over SQL authentication.
+$kyberImport = if ($Platform -eq 'auto') { -not $onWindows -or $cloudAgent } else { $Platform -eq 'linux' }
 if (-not (Test-Path (Join-Path $Xperiflow 'environment/cloud_sync'))) { Stop 'xperiflow' "$Xperiflow has no environment/cloud_sync; check out a branch with the cloud pull" }
 if (-not (Test-Path (Join-Path $Xperiflow ".env.cloud.$SourceEnv"))) { Stop 'env file' "no .env.cloud.$SourceEnv in $Xperiflow; run cloud_pull_secrets.ps1 write first" }
 $plan = Get-CloudPullPlan -SourceEnv $SourceEnv -Map $Map
@@ -74,20 +77,27 @@ $ids = (@($ProjectIds) -join ',') -replace '\s', ''
 $passed = @($PullArgs | Where-Object { $_ })
 $own = @($passed | Where-Object { $_ -in '--skip-container-copy', '--copy-via-caller-vm' })
 $dry = $passed -contains '--dry-run'
-$kyberImports = $linux -and $passed -notcontains '--skip-import'
+$kyberImports = $kyberImport -and $passed -notcontains '--skip-import'
 
-if ($linux) {
-  $found = @($SqlPackage, $env:SQLPACKAGE, (Get-Command sqlpackage -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source, (Join-Path $HOME 'sqlpackage/sqlpackage')) |
-    Where-Object { $_ -and (Test-Path $_ -PathType Leaf) } | Select-Object -First 1
+if ($kyberImport) {
+  $found = Find-KyberSqlPackage -Xperiflow $Xperiflow -Given $SqlPackage
+  if (-not $found -and $onWindows) { Stop 'sqlpackage' 'no sqlpackage: pass -SqlPackage, set SQLPACKAGE, or unzip https://aka.ms/sqlpackage-windows into environment/cloud_sync/bin/sqlpackage' }
   if (-not $found) { Stop 'sqlpackage' 'no Linux sqlpackage: pass -SqlPackage, set SQLPACKAGE, or unzip https://aka.ms/sqlpackage-linux to ~/sqlpackage (chmod +x ~/sqlpackage/sqlpackage)' }
   $found = (Resolve-Path $found).Path
   $bin = Join-Path $Xperiflow 'environment/cloud_sync/bin'
   if (-not (Get-ChildItem $bin -Recurse -Filter 'sqlpackage.exe' -ErrorAction SilentlyContinue | Select-Object -First 1)) {
     New-Item -ItemType Directory -Force $bin | Out-Null
-    New-Item -ItemType SymbolicLink -Path (Join-Path $bin 'sqlpackage.exe') -Target $found | Out-Null
-    Report OK 'sqlpackage' "linked $bin/sqlpackage.exe to $found, so the pull's preflight finds it instead of downloading the Windows build"
+    if ($onWindows) {
+      # A Windows sqlpackage.exe loads the DLLs beside it, so the pull's copy is the whole folder, not a link.
+      Copy-Item (Split-Path $found) (Join-Path $bin 'sqlpackage') -Recurse -Force
+      Report OK 'sqlpackage' "copied $(Split-Path $found) to $bin/sqlpackage, so the pull's preflight finds it instead of downloading an old build"
+    } else {
+      New-Item -ItemType SymbolicLink -Path (Join-Path $bin 'sqlpackage.exe') -Target $found | Out-Null
+      Report OK 'sqlpackage' "linked $bin/sqlpackage.exe to $found, so the pull's preflight finds it instead of downloading the Windows build"
+    }
   }
-  Report OK 'platform' "Linux: Kyber imports over SQL authentication with $found, then the pull runs with --skip-import"
+  $os = if ($onWindows) { "Windows$(if ($cloudAgent) { ' cloud agent' })" } else { 'Linux' }
+  Report OK 'platform' "${os}: Kyber imports over SQL authentication (.env's SQL_USER) with $found, then the pull runs with --skip-import"
 }
 
 $sasInfo = Resolve-CloudStorageSas -SourceEnv $SourceEnv
@@ -107,8 +117,8 @@ if ($sasInfo.Sas) {
 
 $kyberCopies = $sasInfo.Sas -and -not $own
 $runbook = Join-Path $PSScriptRoot '../references/azure-access-setup.md'
-if ((Test-CursorCloudAgent) -and -not $dry) {
-  if (-not $linux -and $passed -notcontains '--skip-import') { Stop 'firewall' "on a Cursor cloud agent Kyber never adds a SQL firewall rule, and xperiflow's Windows import adds one in its [preflight]. Use -Platform linux (Kyber's SQL-auth import adds none) or --skip-import (runbook: $runbook)" }
+if ($cloudAgent -and -not $dry) {
+  if (-not $kyberImport -and $passed -notcontains '--skip-import') { Stop 'firewall' "on a Cursor cloud agent Kyber never adds a SQL firewall rule, and xperiflow's Windows import (-Platform windows) adds one in its [preflight]. Leave -Platform at auto (Kyber's SQL-auth import adds none) or pass --skip-import (runbook: $runbook)" }
   if (-not $kyberCopies -and -not $own) { Stop 'firewall' "on a Cursor cloud agent Kyber never adds a storage network rule, and with no storage SAS for $SourceEnv the pull adds one. Set $(Get-CloudStorageSasVar $SourceEnv) or the kvaisqa2 secret $(Get-CloudStorageSasSecretName $SourceEnv), or pass --skip-container-copy (runbook: $runbook)" }
 }
 $pullCmd = @('-m', 'environment.cloud_sync.pull_from_cloud', '--source-env', $SourceEnv, '--project-ids', $ids) + $passed

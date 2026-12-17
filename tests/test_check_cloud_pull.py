@@ -862,6 +862,7 @@ def sqlpackage(tmp_path: Path, pull_env: dict[str, str]) -> Path:
 
 
 def linux_pull(repo: Path, map_file: Path, env: dict[str, str], tool: Path | None, *extra: str):
+    env = {k: v for k, v in env.items() if k.upper() != "OS"}
     return cloud_pull(repo, map_file, env, *(["-SqlPackage", str(tool)] if tool else []), *extra, platform="linux")
 
 
@@ -923,7 +924,7 @@ def test_linux_with_skip_import_imports_nothing(tmp_path, map_file, pull_env, sq
 
 
 def test_linux_without_sqlpackage_stops_before_the_pull(tmp_path, map_file, pull_env, sqlpackage):
-    pull_env["PATH"] = os.pathsep.join(p for p in pull_env["PATH"].split(os.pathsep) if not (Path(p) / "sqlpackage").exists())
+    pull_env["PATH"] = os.pathsep.join(p for p in pull_env["PATH"].split(os.pathsep) if not any((Path(p) / name).exists() for name in ("sqlpackage", "sqlpackage.exe")))
     result = linux_pull(pull_checkout(tmp_path), map_file, pull_env, None)
     assert result.returncode == 1 and lines(result, "FAIL", "sqlpackage") and "aka.ms/sqlpackage-linux" in result.stdout
     assert not pull_calls(tmp_path)
@@ -960,7 +961,29 @@ def test_a_cloud_agent_never_lets_the_windows_import_add_a_firewall_rule(tmp_pat
     pull_env.update({SAS_STAGE: SAS, "KYBER_CLOUD": "1"})
     result = cloud_pull(pull_checkout(tmp_path), map_file, pull_env)
     assert result.returncode == 1 and lines(result, "FAIL", "firewall") and "never adds a SQL firewall rule" in result.stdout
+    assert "Leave -Platform at auto" in result.stdout
     assert "azure-access-setup.md" in result.stdout and not pull_calls(tmp_path)
+
+
+@pytest.mark.parametrize("cloud", ["1", "0"])
+def test_on_windows_auto_picks_kyber_s_import_only_on_a_cloud_agent(tmp_path, map_file, pull_env, sqlpackage, cloud):
+    pull_env.update({SAS_STAGE: SAS, "KYBER_CLOUD": cloud, "OS": "Windows_NT"})
+    repo = pull_checkout(tmp_path)
+    result = cloud_pull(repo, map_file, pull_env, "-SqlPackage", str(sqlpackage), "--dry-run", platform="auto")
+    assert result.returncode == 0, result.stdout
+    [args] = pull_calls(tmp_path)
+    if cloud == "1":
+        assert lines(result, "OK", "platform") and "Windows cloud agent: Kyber imports over SQL authentication" in result.stdout
+        assert args[-1] == "--skip-import" and (repo / "environment" / "cloud_sync" / "bin" / "sqlpackage" / "sqlpackage").exists()
+    else:
+        assert "--skip-import" not in args and not lines(result, "OK", "platform")
+
+
+def test_the_preflight_on_a_windows_cloud_agent_checks_the_sql_auth_import(tmp_path, map_file, az_env):
+    az_env.update(KYBER_CLOUD="1", OS="Windows_NT", STUB_AZ_SUBS=SUB)
+    with_graph(tmp_path, az_env, [], {"kvaisqa2": "ok"})
+    result = check(checkout(tmp_path, None), map_file, offline=True, env=az_env)  # pragma: allowlist secret
+    assert "Windows cloud agent: cloud_pull.ps1 imports over SQL authentication" in result.stdout
 
 
 def test_a_cloud_agent_without_a_sas_never_lets_the_pull_add_a_storage_rule(tmp_path, map_file, pull_env, sqlpackage):

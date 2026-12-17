@@ -47,8 +47,12 @@ function ReadEnv([string]$Path) {
 function Unset([hashtable]$Values, [string]$Key) { -not $Values.ContainsKey($Key) -or -not $Values[$Key] -or $Values[$Key] -match '^<.*>$' }
 
 # Machine
-$linux = if ($Platform -eq 'auto') { $env:OS -ne 'Windows_NT' } else { $Platform -eq 'linux' }
-if ($linux) { Report OK 'platform' 'Linux: cloud_pull.ps1 imports over SQL authentication with a Linux sqlpackage (linux_import.py), then runs the pull with --skip-import' }
+$onWindows = $env:OS -eq 'Windows_NT'
+$cloudAgent = Test-CursorCloudAgent
+# Off Windows, and on any cloud agent (xperiflow's Windows import adds a SQL firewall rule), Kyber imports over SQL authentication.
+$kyberImport = if ($Platform -eq 'auto') { -not $onWindows -or $cloudAgent } else { $Platform -eq 'linux' }
+if ($kyberImport -and $onWindows) { Report OK 'platform' "Windows$(if ($cloudAgent) { ' cloud agent' }): cloud_pull.ps1 imports over SQL authentication (linux_import.py, .env's SQL_USER; SQL Server needs mixed mode), then runs the pull with --skip-import" }
+elseif ($kyberImport) { Report OK 'platform' 'Linux: cloud_pull.ps1 imports over SQL authentication with a Linux sqlpackage (linux_import.py), then runs the pull with --skip-import' }
 else { Report OK 'platform' 'Windows: the pull imports with sqlpackage.exe and Windows authentication' }
 
 # Checkout
@@ -69,12 +73,13 @@ if (Test-Path $versionFile) {
 } else { Report WARN 'code framework version' "no $versionFile; the version check can't run (how-to: Check versions before you pull)" }
 
 # Tools
-if ($linux) {
-  $sp = @($env:SQLPACKAGE, (Tool sqlpackage).Source, (Join-Path $HOME 'sqlpackage/sqlpackage')) | Where-Object { $_ -and (Test-Path $_ -PathType Leaf) } | Select-Object -First 1
+if ($kyberImport) {
+  $sp = Find-KyberSqlPackage -Xperiflow $Xperiflow
+  $zip = if ($onWindows) { 'https://aka.ms/sqlpackage-windows' } else { 'https://aka.ms/sqlpackage-linux' }
   if ($sp) {
     $v = "$(& $sp /version 2>$null)".Trim()
-    if ($LASTEXITCODE -eq 0 -and $v) { Report OK 'sqlpackage' "$v at $sp" } else { Report FAIL 'sqlpackage' "$sp does not run (sqlpackage /version); unzip https://aka.ms/sqlpackage-linux again and chmod +x it" }
-  } else { Report FAIL 'sqlpackage' 'no Linux sqlpackage (SQLPACKAGE, PATH or ~/sqlpackage/sqlpackage); unzip https://aka.ms/sqlpackage-linux to ~/sqlpackage and chmod +x ~/sqlpackage/sqlpackage' }
+    if ($LASTEXITCODE -eq 0 -and $v) { Report OK 'sqlpackage' "$v at $sp" } else { Report FAIL 'sqlpackage' "$sp does not run (sqlpackage /version); unzip $zip again$(if (-not $onWindows) { ' and chmod +x it' })" }
+  } else { Report FAIL 'sqlpackage' "no sqlpackage (SQLPACKAGE, PATH, ~/sqlpackage$(if ($onWindows) { ' or environment/cloud_sync/bin' })); unzip $zip to ~/sqlpackage$(if (-not $onWindows) { ' and chmod +x ~/sqlpackage/sqlpackage' })" }
 } else {
   # pull_from_cloud.py looks only in environment/cloud_sync/bin, and downloads an old build when it finds none there.
   $binRel = 'environment/cloud_sync/bin'
@@ -196,8 +201,8 @@ if ($Offline) {
     if (Test-CursorCloudAgent) { Report OK 'firewall' "a Cursor cloud agent: Kyber adds no SQL firewall or storage network rule, so $server must already allow this egress (the allowlisted anyrun blocks; restricted-egress environments use NAT IPs outside them). cloud_pull.ps1 stops instead of letting the pull add one (references/azure-access-setup.md)" }
     else { Report ASK 'firewall' "[preflight] adds rule dev-pull-$env:USERNAME for $ip on $server and $ip to the storage account's network rules; [teardown] removes them. Ask the user before the pull, and say so if a run stops before teardown" }
   }
-  $sqlcmd = Tool sqlcmd; if (-not $sqlcmd -and $linux -and (Test-Path '/opt/mssql-tools18/bin/sqlcmd')) { $sqlcmd = Get-Command '/opt/mssql-tools18/bin/sqlcmd' }
-  if ($sqlServer -and $sqlcmd -and $linux) {
+  $sqlcmd = Tool sqlcmd; if (-not $sqlcmd -and $kyberImport -and (Test-Path '/opt/mssql-tools18/bin/sqlcmd')) { $sqlcmd = Get-Command '/opt/mssql-tools18/bin/sqlcmd' }
+  if ($sqlServer -and $sqlcmd -and $kyberImport) {
     $sqlUser = "$($local['SQL_USER'])"
     $env:SQLCMDPASSWORD = "$($local['SQL_PASSWORD'])"
     $admin = "$(& $sqlcmd -S $sqlServer -U $sqlUser -C -l 5 -b -h -1 -W -Q "SET NOCOUNT ON; SELECT IS_SRVROLEMEMBER('sysadmin')" 2>$null)".Trim()

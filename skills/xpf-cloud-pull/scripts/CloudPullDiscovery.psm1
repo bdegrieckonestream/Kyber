@@ -56,6 +56,17 @@ function Resolve-CloudHost {
   catch { [pscustomobject]@{ Resolves = $false; PrivateLink = $false } } # pragma: allowlist secret
 }
 
+function Find-KyberSqlPackage {
+  <# The sqlpackage Kyber's SQL-auth import runs: -SqlPackage, SQLPACKAGE, on Windows the checkout's
+     environment/cloud_sync/bin copy, then PATH and ~/sqlpackage. #>
+  param([string]$Xperiflow, [string]$Given)
+  $onWindows = $env:OS -eq 'Windows_NT'
+  $inBin = if ($onWindows -and $Xperiflow) { (Get-ChildItem (Join-Path $Xperiflow 'environment/cloud_sync/bin') -Recurse -Filter 'sqlpackage.exe' -ErrorAction SilentlyContinue | Select-Object -First 1).FullName }
+  $onPath = (Get-Command sqlpackage -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+  $home_ = Join-Path $HOME $(if ($onWindows) { 'sqlpackage/sqlpackage.exe' } else { 'sqlpackage/sqlpackage' })
+  @($Given, $env:SQLPACKAGE, $inBin, $onPath, $home_) | Where-Object { $_ -and (Test-Path $_ -PathType Leaf) } | Select-Object -First 1
+}
+
 function Get-PublicAccessNote([string]$Resource) {
   <# The cursor-egress.json line that opens this resource's public network to cloud agents, or nothing. #>
   $path = Join-Path $PSScriptRoot '../cursor-egress.json'
@@ -464,4 +475,4 @@ function Get-ShadowedLocalSettings([string]$EnvFile) {
   $shadowed
 }
 
-Export-ModuleMember -Function Get-ShadowedLocalSettings, Get-CloudPullKeys, Get-CloudPullPlan, Complete-CloudPullPlan, Test-PlanNeedsAzure, Get-MissingValueKeys, Test-SecretsMissing, Get-SourceSummary, Connect-CloudPullAzure, Invoke-Az, Resolve-CloudHost, Get-CloudStorageSasVar, Get-CloudStorageSas, Get-CloudStorageSasSecretName, Resolve-CloudStorageSas, Test-CloudStorageSas, Test-CloudStorageOAuth, Get-StorageFix
+Export-ModuleMember -Function Find-KyberSqlPackage, Get-ShadowedLocalSettings, Get-CloudPullKeys, Get-CloudPullPlan, Complete-CloudPullPlan, Test-PlanNeedsAzure, Get-MissingValueKeys, Test-SecretsMissing, Get-SourceSummary, Connect-CloudPullAzure, Invoke-Az, Resolve-CloudHost, Get-CloudStorageSasVar, Get-CloudStorageSas, Get-CloudStorageSasSecretName, Resolve-CloudStorageSas, Test-CloudStorageSas, Test-CloudStorageOAuth, Get-StorageFix
