@@ -65,7 +65,7 @@ Admin-free ways around them:
 - **Pull from inside the environment's network** (a jump box / the caller VM), where the SQL firewall and storage rules already allow the source IP.
 - Otherwise a **human runs those steps** (or holds the rights), rather than granting the service principal management roles.
 
-On a Cursor cloud agent Kyber never adds a firewall or network rule, and `cloud_pull.ps1` stops before any pull that would: a Windows import, or a pull with no storage SAS. The egress must already be inside the allowlisted blocks (below).
+On a Cursor cloud agent Kyber never adds a firewall or network rule, and `cloud_pull.ps1` stops before any pull that would: xperiflow's Windows import (on a Windows cloud agent it uses Kyber's SQL-authentication import instead, unless `-Platform windows` forces xperiflow's), or a pull with no storage SAS. The egress must already be inside the allowlisted blocks (below).
 
 The preflight WARNs (it does not fail) when it can't confirm these rights, and names the option above, so an admin-free pull can still proceed.
 

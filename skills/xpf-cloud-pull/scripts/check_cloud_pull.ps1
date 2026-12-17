@@ -207,10 +207,12 @@ if ($Offline) {
     $env:SQLCMDPASSWORD = "$($local['SQL_PASSWORD'])"
     $admin = "$(& $sqlcmd -S $sqlServer -U $sqlUser -C -l 5 -b -h -1 -W -Q "SET NOCOUNT ON; SELECT IS_SRVROLEMEMBER('sysadmin')" 2>$null)".Trim()
     $ok = $LASTEXITCODE -eq 0
+    $major = if ($ok) { "$(& $sqlcmd -S $sqlServer -U $sqlUser -C -l 5 -b -h -1 -W -Q "SET NOCOUNT ON; SELECT SERVERPROPERTY('ProductMajorVersion')" 2>$null)".Trim() }
     Remove-Item Env:SQLCMDPASSWORD
     if (-not $ok) { Report FAIL 'local sql' "FRAMEWORK_DATABASE_RESOURCE does not answer to .env's SQL_USER with SQL authentication; start SQL Server (xperiflow's docker/mounted-app stack) or fix .env" }
     elseif ($admin -ne '1') { Report FAIL 'local sql' ".env's SQL_USER $sqlUser is not a sysadmin; the import creates databases and remaps users (the Docker stack uses sa)" }
     else { Report OK 'local sql' "answers with SQL authentication as $sqlUser, a sysadmin" }
+    if ($ok -and $major -match '^\d+$' -and [int]$major -lt 17) { Report WARN 'local sql version' "SQL Server major $major; a bacpac with a VECTOR column (aistage-ais1 FOR_13's TargetEmbeddings) imports only into SQL Server 2025 (major 17) or later, so its import fails with 'Cannot find data type VECTOR'" }
   } elseif ($sqlServer -and $sqlcmd) {
     & $sqlcmd -S $sqlServer -E -l 5 -b -Q 'SELECT 1' *> $null
     if ($LASTEXITCODE -eq 0) { Report OK 'local sql' 'answers with Windows authentication' }

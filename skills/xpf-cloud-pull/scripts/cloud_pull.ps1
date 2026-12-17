@@ -16,13 +16,15 @@
   Run at the checkout's root with the pull's Python: -Python, else the pyxperiflow conda env (the active one, else
   the one `conda env list` names), else python on PATH. Exits 1 when the pull or the copy
   fails, after printing the step and its fix.
-  On Linux (-Platform auto picks by OS) the pull's import needs Windows authentication, so Kyber imports first:
+  On Linux, and on a Windows Cursor cloud agent (where xperiflow's import would add a SQL firewall rule), -Platform auto
+  picks Kyber's import; -Platform windows forces xperiflow's and -Platform linux Kyber's. Kyber imports first:
   linux_import.py acquires the bacpacs, backs up and drops the local DBs, imports them with the Linux sqlpackage over
   SQL authentication (.env's SQL_USER, a sysadmin such as the Docker stack's sa) and runs the pull's remap, SIMPLE
   recovery and warm-up with that login. Then the pull runs with --skip-import, and engine_pointers.py points the
   pulled projects at container.env's SQL server when the engine runs in xperiflow's Docker stack. The sqlpackage is -SqlPackage, else
-  $env:SQLPACKAGE, sqlpackage on PATH or ~/sqlpackage/sqlpackage; when the checkout has no bin/sqlpackage.exe, a link
-  to it is made there, because the pull looks for that file even with --skip-import. With --skip-import given, Kyber
+  $env:SQLPACKAGE, on Windows the checkout's bin copy, sqlpackage on PATH or ~/sqlpackage; when the checkout has no
+  bin/**/sqlpackage.exe, a link to it (on Windows a copy of its folder) is made there, because the pull looks for that
+  file even with --skip-import. SQL Server must be 2025 or later (VECTOR columns) and accept SQL logins. With --skip-import given, Kyber
   imports nothing.
 
 .EXAMPLE
@@ -151,7 +153,7 @@ finally {
 }
 if ($code -ne 0) { Stop 'pull' "pull_from_cloud exited $code; see its output above (the how-to's Pitfalls cover most failures). Kyber copied no storage" }
 Report OK 'pull' 'pull_from_cloud finished'
-if ($linux) {
+if ($kyberImport) {
   $pointerArgs = @('--xperiflow', $Xperiflow, '--source-env', $SourceEnv, '--project-ids', $ids) + @(if ($dry) { '--dry-run' })
   & $Python (Join-Path $PSScriptRoot 'engine_pointers.py') @pointerArgs
   if ($LASTEXITCODE -ne 0) { Stop 'engine pointers' 'the databases are pulled but the projects still name .env''s SQL server, which the Docker engine can''t reach (above); fix it and rerun with --skip-import' }

@@ -7,7 +7,8 @@
   -Phase install  (environment.json "install"; runs at each Build, team secrets only, saved into the snapshot)
       Machine-wide, elevated through RunAs when the shell is not (installers need admin):
         PowerShell 7, Node 24 (replaces the image's Node 22 in C:\Program Files\nodejs), Azure CLI,
-        ODBC Driver 18, SQL Server 2022 Developer (default instance, Windows + SQL auth, TCP 1433),
+        ODBC Driver 18, SQL Server 2025 Developer (default instance, Windows + SQL auth, TCP 1433; an older
+        default instance is upgraded in place),
         azcopy, go-sqlcmd and sqlpackage in C:\tools, Defender exclusions, the SQL login from xperiflow's
         .env.example, and write access for the SQL service to xperiflow\database_backups.
       Per user, in this (unelevated) shell because RunAs drops the injected secrets:
@@ -31,7 +32,7 @@ param(
   [string]$Repos = 'C:\agent\repos',
   [string]$Tools = 'C:\tools',
   [int]$SqlMaxMemoryMb = 16384,
-  [string]$SqlIsoUrl = 'https://download.microsoft.com/download/3/8/d/38de7036-2433-4207-8eae-06e247e17b25/SQLServer2022-x64-ENU-Dev.iso',
+  [string]$SqlIsoUrl = 'https://download.microsoft.com/download/dea8c210-c44a-4a9d-9d80-0c81578860c5/ENU/SQLServer2025-x64-ENU-EntDev.iso',
   [switch]$SkipSqlServer,
   [switch]$SkipPython,
   [switch]$SkipSynapse,
@@ -50,6 +51,8 @@ $kyber = Join-Path $Repos 'Kyber'
 $condaRoot = Join-Path $env:LOCALAPPDATA 'miniconda3'
 $work = Join-Path $env:ProgramData 'forecast-react-setup'
 $minSqlpackage = [version]'170.3.93.6'
+# Project bacpacs carry VECTOR columns (FOR_13's TargetEmbeddings), a type SQL Server 2025 (major 17) introduced.
+$minSqlMajor = 17
 $script:failures = New-Object System.Collections.ArrayList
 
 function Log([string]$Level, [string]$What, [string]$Detail = '') {
@@ -97,6 +100,11 @@ function RefreshPath {
   $env:Path = ((@($fresh) + ($env:Path -split ';')) | Where-Object { $_ } | Select-Object -Unique) -join ';'
 }
 
+function SqlMajorVersion {
+  # The default instance's registry id is MSSQL<major>.MSSQLSERVER; 0 when none is installed.
+  $id = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Microsoft SQL Server\Instance Names\SQL' -ErrorAction SilentlyContinue).MSSQLSERVER
+  if ($id -match '^MSSQL(\d+)\.') { [int]$Matches[1] } else { 0 }
+}
 function FileVersion([string]$Path) { if (Test-Path $Path) { [version]((Get-Item $Path).VersionInfo.FileVersion -replace '[^\d.].*$', '') } }
 
 function TemplateValue([string]$Key) {
@@ -182,20 +190,29 @@ function Install-Machine {
 
   if (-not $SkipSqlServer) {
     Step 'sql server' {
-      if (Get-Service MSSQLSERVER -ErrorAction SilentlyContinue) { Log OK 'sql server' 'MSSQLSERVER already installed'; return }
-      # The SSEI bootstrapper (SQL2022-SSEI-Dev.exe /ACTION=Download /QUIET) hangs on these VMs; the ISO doesn't.
-      $iso = Join-Path $work 'SQLServer2022-x64-ENU-Dev.iso'
+      $major = SqlMajorVersion
+      if ($major -ge $minSqlMajor) { Log OK 'sql server' "MSSQLSERVER already installed (SQL Server major $major)"; return }
+      # The SSEI bootstrapper (/ACTION=Download /QUIET) hangs on these VMs; the ISO doesn't.
+      $iso = Join-Path $work (Split-Path $SqlIsoUrl -Leaf)
       Download $SqlIsoUrl $iso
       $image = Mount-DiskImage -ImagePath $iso -PassThru
       try {
         $drive = ($image | Get-Volume).DriveLetter
-        $saPassword = 'Sa1!' + [guid]::NewGuid().ToString('N')
-        $admins = "`"$env:COMPUTERNAME\$env:USERNAME`" `"BUILTIN\Administrators`""
-        RunExe "${drive}:\setup.exe" @('/Q', '/ACTION=Install', '/IACCEPTSQLSERVERLICENSETERMS', '/SUPPRESSPRIVACYSTATEMENTNOTICE',
-          '/FEATURES=SQLENGINE', '/INSTANCENAME=MSSQLSERVER', "/SQLSYSADMINACCOUNTS=$admins", '/SECURITYMODE=SQL', "/SAPWD=`"$saPassword`"",
-          '/TCPENABLED=1', '/UPDATEENABLED=0', '/SQLSVCSTARTUPTYPE=Automatic', '/INDICATEPROGRESS=0')
+        if ($major) {
+          # An older default instance (a snapshot built with SQL Server 2022) is upgraded in place, keeping its logins and DBs.
+          RunExe "${drive}:\setup.exe" @('/Q', '/ACTION=Upgrade', '/IACCEPTSQLSERVERLICENSETERMS', '/SUPPRESSPRIVACYSTATEMENTNOTICE',
+            '/INSTANCENAME=MSSQLSERVER', '/UPDATEENABLED=0', '/INDICATEPROGRESS=0')
+        } else {
+          $saPassword = 'Sa1!' + [guid]::NewGuid().ToString('N')
+          $admins = "`"$env:COMPUTERNAME\$env:USERNAME`" `"BUILTIN\Administrators`""
+          RunExe "${drive}:\setup.exe" @('/Q', '/ACTION=Install', '/IACCEPTSQLSERVERLICENSETERMS', '/SUPPRESSPRIVACYSTATEMENTNOTICE',
+            '/FEATURES=SQLENGINE', '/INSTANCENAME=MSSQLSERVER', "/SQLSYSADMINACCOUNTS=$admins", '/SECURITYMODE=SQL', "/SAPWD=`"$saPassword`"",
+            '/TCPENABLED=1', '/UPDATEENABLED=0', '/SQLSVCSTARTUPTYPE=Automatic', '/INDICATEPROGRESS=0')
+        }
       } finally { Dismount-DiskImage -ImagePath $iso | Out-Null; Remove-Item $iso -Force -ErrorAction SilentlyContinue }
-      Log OK 'sql server' 'SQL Server 2022 Developer installed (sa password random and discarded; use Windows auth or the .env login)'
+      $now = SqlMajorVersion
+      if ($now -lt $minSqlMajor) { throw "SQL Server setup finished but MSSQLSERVER reports major $now; see C:\Program Files\Microsoft SQL Server\*\Setup Bootstrap\Log\Summary.txt" }
+      Log OK 'sql server' "SQL Server 2025 Developer $(if ($major) { "upgraded from major $major" } else { 'installed (sa password random and discarded; use Windows auth or the .env login)' })"
     }
     Step 'sql config' {
       Set-Service MSSQLSERVER -StartupType Automatic
@@ -433,6 +450,7 @@ function Check-All {
   Has 'sqlpackage (pull bin)' { $v = FileVersion (Join-Path $xperiflow 'environment\cloud_sync\bin\sqlpackage\sqlpackage.exe'); if ($v -ge $minSqlpackage) { "$v" } } 'not in environment\cloud_sync\bin'
   Has 'odbc driver 18' { if (Test-Path 'HKLM:\SOFTWARE\ODBC\ODBCINST.INI\ODBC Driver 18 for SQL Server') { 'registered' } } 'install msodbcsql18'
   Has 'sql (windows auth)' { (Invoke-LocalSql 'SELECT CAST(SERVERPROPERTY(''ProductVersion'') AS varchar) + '' '' + CAST(SERVERPROPERTY(''Edition'') AS varchar)') -join '' } 'SQL Server does not answer with Windows auth'
+  Has 'sql server 2025' { $m = SqlMajorVersion; if ($m -ge $minSqlMajor) { "major $m" } } "MSSQLSERVER is older than SQL Server 2025 (major $minSqlMajor), so bacpacs with VECTOR columns fail to import; rerun install to upgrade it"
   Has 'sql (.env login)' {
     $u = TemplateValue 'SQL_USER'; $p = TemplateValue 'SQL_PASSWORD'
     $env:SQLCMDPASSWORD = $p; & "$Tools\bin\sqlcmd.exe" -S localhost -U $u -C -b -Q 'SELECT 1' *> $null; $ok = $LASTEXITCODE -eq 0; Remove-Item env:SQLCMDPASSWORD

@@ -178,3 +178,12 @@ def test_the_bacpac_source_reuses_then_fetches_the_cache_then_exports_and_upload
     calls.clear()
     assert source(False).acquire("fw", target, False) == "reused the local bacpac" and calls == []
     assert source(False).acquire("fw", target, True) == "exported" and calls == [("export", "fw"), ("upload", "fw")]
+
+
+def test_a_failed_sqlpackage_import_names_its_sql_error_and_hides_the_password(monkeypatch):
+    out = "*** Error importing database:Could not import package.\nError SQL72014: Core Microsoft SqlClient Data Provider: Msg 2715, Cannot find data type VECTOR.\nError SQL72045: Script execution error.  The executed script:\nCREATE TABLE [dbo].[TargetEmbeddings] (\n    [ID] INT NOT NULL,\n);\n"
+    monkeypatch.setattr(li.subprocess, "run", lambda cmd, **k: SimpleNamespace(returncode=1, stdout=out + "pw-secret", stderr=""))
+    local = li.SqlServerLocal(None, "localhost", "sa", "pw-secret", Path("sqlpackage"), None)
+    with pytest.raises(li.StepFailed) as failed:
+        local.import_bacpac(Path("FOR_13.bacpac"), "FOR_13")
+    assert "Cannot find data type VECTOR" in str(failed.value) and "SQL72045" in str(failed.value) and "pw-secret" not in str(failed.value)

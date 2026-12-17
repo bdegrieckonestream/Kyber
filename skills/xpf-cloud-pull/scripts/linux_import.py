@@ -340,7 +340,9 @@ class SqlServerLocal(ILocalServer):
         proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
         if proc.returncode != 0:
             said = (proc.stdout + proc.stderr).replace(self._password, "<password not shown>").strip().splitlines()
-            raise StepFailed(f"sqlpackage Import exited {proc.returncode}: {' | '.join(said[-3:])[:600]}")
+            # sqlpackage ends with the failing script; its "Error SQL..." lines name the cause.
+            errors = [line.strip() for line in said if line.lstrip().startswith("Error SQL")]
+            raise StepFailed(f"sqlpackage Import exited {proc.returncode}: {' | '.join(errors[:2] or said[-3:])[:600]}")
 
     def settle(self, db: str) -> None:
         with self._master() as conn:
