@@ -27,6 +27,32 @@
     "stulab26-ais1": {
       "kind": "unknown",
       "todo": "Named in the how-to as a pull source. Ask Ben whether it is a QA environment and for its vault, secret names and values."
+    },
+    "aistage-ais1": {
+      "kind": "qa",
+      "source": "Ben (2026-12-17): ai-stage counts as QA. SQL server and vault from onestream-python PR #710 and AIENG-32156; host aistage.onestreamtest.com (AIS ais1) from the AIENG Forecast bug reports.",
+      "vault": "kv-cs-aistage-ais1",
+      "secrets": {
+        "CLOUD_SQL_USER": "XPERIFLOW-SQL-USER",
+        "CLOUD_SQL_PASSWORD": "XPERIFLOW-SQL-PASSWORD"
+      },
+      "values": {
+        "CLOUD_SQL_SERVER": "sql-ds-aistage-ais1.database.windows.net",
+        "CLOUD_FRAMEWORK_DATABASE_SCHEMA": "sqldb-ds-AIS1-framework",
+        "CLOUD_DATASOURCES_DATABASE_SCHEMA": "sqldb-ds-AIS1-datasources",
+        "CLOUD_SITE_NAME": "aistage.onestreamtest.com-AIS1",
+        "CLOUD_STORAGE_ACCOUNT_NAME": "sgdsaistageais1",
+        "CLOUD_AZURE_RESOURCE_GROUP": "rg-ds-aistage-AIS1",
+        "CLOUD_AZURE_SUBSCRIPTION_ID": null
+      },
+      "unverified": [
+        "CLOUD_FRAMEWORK_DATABASE_SCHEMA",
+        "CLOUD_DATASOURCES_DATABASE_SCHEMA",
+        "CLOUD_SITE_NAME",
+        "CLOUD_STORAGE_ACCOUNT_NAME",
+        "CLOUD_AZURE_RESOURCE_GROUP"
+      ],
+      "todo": "CLOUD_AZURE_SUBSCRIPTION_ID: ask Ben or the environment owner (aistage prd1 is in a subscription starting eeadbc64; ais1 is not confirmed). The keys under unverified come from naming conventions (onestream_db AzureConventions, sgds<env><instance>) and have not been checked in Azure; confirm them before the first pull, and whether the SQL server and storage account accept a public-IP firewall rule."
     }
   }
 }

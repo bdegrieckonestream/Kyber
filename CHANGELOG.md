@@ -2,6 +2,17 @@
 
 One section per plugin release, one line per item bump. Plugin versions follow SemVer: major for a router or `config/schema.json` `schemaVersion` change, minor for a new or changed playbook or a new skill, patch for small skill fixes.
 
+## 0.18.3
+
+ai-stage as a cloud-pull source. Ben chose to treat it as QA (`kind: qa`, no new kind): it is an internal `onestreamtest.com` test site.
+
+- skill `xpf-cloud-pull` v3 → v4: `environments.json` adds `aistage-ais1`.
+  - Server `sql-ds-aistage-ais1.database.windows.net`, plus vault `kv-cs-aistage-ais1` with secrets `XPERIFLOW-SQL-USER` / `XPERIFLOW-SQL-PASSWORD`, both from onestream-python PR #710 and AIENG-32156.
+  - Schemas `sqldb-ds-AIS1-framework` / `-datasources`, site `aistage.onestreamtest.com-AIS1`, storage `sgdsaistageais1` and resource group `rg-ds-aistage-AIS1` come from naming conventions. They are listed under a new `unverified` field that the scripts ignore.
+  - The subscription ID stays TODO, so the scripts refuse the entry until it is set.
+  - README: the access note for the new vault, the `unverified` convention, and the open items (description still accurate).
+- Tests: `test_the_shipped_map_has_aisqa2_on_kvaisqa2_and_marks_the_rest` also pins the aistage-ais1 vault, secret names and QA kind.
+
 ## 0.18.2
 
 Cloud-pull secrets come from Azure Key Vault, per Ben's choice, without changing xperiflow's `xpf-cloud-pull`. A committed environments map (`skills/xpf-cloud-pull/environments.json`) holds each QA environment's non-secret values and its vault and secret names. `scripts/cloud_pull_secrets.ps1 write` signs in (a service principal from `AZURE_CLIENT_ID`/`AZURE_CLIENT_SECRET`/`AZURE_TENANT_ID`, else the developer's own `az login`), reads the secrets with `az keyvault secret show`, writes `.env.cloud.<env>` printing key names only, and `remove` deletes it after the pull. aisqa2 needs no new vault entries: `kvaisqa2` already holds `PRD1SQLUser` and `PRD1SQLPassword`, shared by every aisqa2 instance (Confluence how-to).
