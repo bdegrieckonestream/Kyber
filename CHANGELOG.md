@@ -2,6 +2,14 @@
 
 One section per plugin release, one line per item bump. Plugin versions follow SemVer: major for a router or `config/schema.json` `schemaVersion` change, minor for a new or changed playbook or a new skill, patch for small skill fixes.
 
+## 0.18.2
+
+Cloud-pull secrets come from Azure Key Vault, per Ben's choice, without changing xperiflow's `xpf-cloud-pull`. A committed environments map (`skills/xpf-cloud-pull/environments.json`) holds each QA environment's non-secret values and its vault and secret names. `scripts/cloud_pull_secrets.ps1 write` signs in (a service principal from `AZURE_CLIENT_ID`/`AZURE_CLIENT_SECRET`/`AZURE_TENANT_ID`, else the developer's own `az login`), reads the secrets with `az keyvault secret show`, writes `.env.cloud.<env>` printing key names only, and `remove` deletes it after the pull. aisqa2 needs no new vault entries: `kvaisqa2` already holds `PRD1SQLUser` and `PRD1SQLPassword`, shared by every aisqa2 instance (Confluence how-to).
+
+- skill `xpf-cloud-pull` v2 → v3: new step 4 writes and removes `.env.cloud.<env>` from Key Vault. The preflight is map-driven: it checks the environment is in the map, QA and finished, and tells `already has read access` (no admin action) apart from a 403 (ask an admin for Key Vault Secrets User on the vault). It signs in the service principal when no `az login` is in place. `environments.json` ships `aisqa2-ais2` on `kvaisqa2` (subscription ID still TODO) and TODO entries for `xpfwtest` and `stulab26-ais1`. `README.md` covers admin setup: the 403-only role grant, a service principal, audit logs, and adding an environment. Description updated.
+- skill `os-bug-repro` v3 → v4: the project tier takes the environment from the ticket and gets `.env.cloud.<env>` from `xpf-cloud-pull` step 4; a missing or non-QA entry stops the tier, and a 403 names the role (description still accurate).
+- Tests: `tests/test_check_cloud_pull.py` adds a stub `az` and a test map (read access vs 403 in the preflight; write, remove and service principal sign-in and sign-out; 403, missing secret, missing, non-QA and unfinished entries; a file Kyber didn't write is never touched; the shipped map).
+
 ## 0.18.1
 
 fix-bug's project-tier repro helps a developer set up the cloud pull correctly. A read-only preflight, `skills/xpf-cloud-pull/scripts/check_cloud_pull.ps1`, checks each prerequisite in the Confluence how-to "(XPF) How-to: Use xpf-cloud-pull skill" (page 2908880901, version 9): Windows, the xperiflow checkout and its framework version, `sqlpackage` 170.3.93.6+ in `bin\`, `az`, `azcopy`, `sqlcmd`, `.env`'s `FRAMEWORK_DATABASE_RESOURCE`, the nine `CLOUD_*` keys of `.env.cloud.<env>` (case of `CLOUD_SITE_NAME`, `sgds<env><instance>` storage name), disk, `az login`, key vault `kvaisqa2`, resource group, storage access, public IP and local SQL Server. Each gap prints its fix, or an `ASK` for the user, and the page link. It never prints a value.
