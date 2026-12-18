@@ -4,6 +4,7 @@
 # Plain-HTTP `next dev` per worktree in its own tmux session (os-<name>); writes .env.local; edits then restores the mapping fixture.
 # Differences from stack.ps1: tmux instead of Start-Process, process env passed explicitly (the VM injects NEXTAUTH_URL/BACKEND_URL/AZURE_STORAGE_*
 # which would beat .env.local), no .env copy from a main checkout (not needed, .env.local is enough), no Windows port probing.
+# Without a .env, AUTH_SECRET comes from here: a local 64-hex value in .env.local, kept across ups, exported to next dev too.
 set -euo pipefail
 ACTION=${1:?up|down}; NAME=${2:?name}
 TMUX=tmux; [ -f /exec-daemon/tmux.portal.conf ] && TMUX="tmux -f /exec-daemon/tmux.portal.conf"
@@ -21,9 +22,13 @@ WT=${3:?worktree}; PORT=${4:?port}; RUN=${5:?run}; BACKEND=${6:-http://127.0.0.1
 mkdir -p "$RUN/stack"
 if (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; then echo "port $PORT busy"; exit 1; fi
 [ -d "$WT/node_modules" ] || { echo "no node_modules in $WT"; exit 1; }
+# Every page 500s with "Missing required environment variable: AUTH_SECRET" without one.
+AUTH_SECRET=$( { sed -n 's/^AUTH_SECRET=//p' "$WT/.env.local" 2>/dev/null || true; } | tail -1)  # pragma: allowlist secret
+[ ${#AUTH_SECRET} -ge 32 ] || AUTH_SECRET=$(python3 -c 'import secrets; print(secrets.token_hex(32))')
 cat > "$WT/.env.local" <<ENV
 USE_DEV_AUTH=true # pragma: allowlist secret
 NEXTAUTH_URL=http://localhost:$PORT/api/auth
+AUTH_SECRET=$AUTH_SECRET
 BACKEND_URL=$BACKEND
 DASH_BASE_URL=http://127.0.0.1:11177
 NEXT_PUBLIC_ASSET_PREFIX=
@@ -44,6 +49,7 @@ cat > "$RUN/stack/$NAME.run.sh" <<RUNSH
 cd $WT
 export PATH=$NODE24/bin:\$PATH
 unset AZURE_STORAGE_CONNECTION_STRING AZURE_STORAGE_ACCOUNT_NAME AZURE_STORAGE_CONTAINER
+export AUTH_SECRET=\$(sed -n 's/^AUTH_SECRET=//p' $WT/.env.local | tail -1)
 export USE_DEV_AUTH=true NEXTAUTH_URL=http://localhost:$PORT/api/auth BACKEND_URL=$BACKEND DASH_BASE_URL=http://127.0.0.1:11177 NEXT_PUBLIC_ASSET_PREFIX= # pragma: allowlist secret
 until npx next dev -p $PORT; do sleep 2; done 2>&1 | tee $RUN/stack/$NAME.log
 RUNSH

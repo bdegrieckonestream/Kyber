@@ -59,7 +59,7 @@ $GH auth status                                                          # must 
 $GH pr comment --help | grep -i attach                                   # --attach is listed
 ```
 
-The VM's `GH_TOKEN` is the user's personal access token, which is what `--attach` needs. A second `cursor` login in `gh auth status` is the GitHub App and cannot upload; leave `GH_TOKEN` set so `gh` uses the user. All PR reads and writes go through `gh`, not the Cursor GitHub MCP or `ManagePullRequest` (see the Guardrails in [SKILL.md](SKILL.md)).
+The VM's `GH_TOKEN` is the user's personal access token, which is what `--attach` needs. A second `cursor` login in `gh auth status` is the GitHub App and cannot upload; leave `GH_TOKEN` set so `gh` uses the user. `check_setup.ps1`'s `gh upload` line WARNs when `gh api user` is not a user (the App, a bot, or a `cursor` login) or when a cloud VM has no `GH_TOKEN`, and says where the run will leave the screenshots instead (`<os-test-ui home>/harness/runs/<run>/evidence`). Add the user's PAT as the team or personal secret `GH_TOKEN` and start a new agent to post them from the VM. All PR reads and writes go through `gh`, not the Cursor GitHub MCP or `ManagePullRequest` (see the Guardrails in [SKILL.md](SKILL.md)).
 
 The skill only reads from GitHub. It posts one PR comment only when you ask for it in the session; it never reviews, approves, or pushes.
 

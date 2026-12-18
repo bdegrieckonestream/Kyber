@@ -452,6 +452,10 @@ function Connect-CloudPullAzure {
   if ($sp -and -not ($OnlyIfSignedOut -and $current)) {
     $r = Invoke-Az login --service-principal --username $env:AZURE_CLIENT_ID --password $env:AZURE_CLIENT_SECRET --tenant $env:AZURE_TENANT_ID --allow-no-subscriptions --output none
     if (-not $r.Ok) {
+      if ("$($r.Err)" -match 'AADSTS(7000215|7000222)') {
+        $why = if ($Matches[1] -eq '7000215') { 'invalid client secret' } else { 'expired client secret' }
+        return [pscustomobject]@{ Error = "the cloud-agent (team) secret AZURE_CLIENT_SECRET is stale: Entra ID refused the service principal with AADSTS$($Matches[1]) ($why). Update the team AZURE_CLIENT_SECRET in Cursor Settings > Cloud Agents > Secrets to the service principal's current client secret value (not its secret ID), then start a new agent. Not retried: the same secret fails the same way" }
+      }
       $said = (($r.Err -split "`n")[0]) -replace [regex]::Escape($env:AZURE_CLIENT_SECRET), '***'
       return [pscustomobject]@{ Error = "the service principal AZURE_CLIENT_ID could not sign in to tenant AZURE_TENANT_ID; check the three AZURE_* secrets (az said: $said)" }
     }

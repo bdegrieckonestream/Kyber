@@ -29,7 +29,10 @@ def main(args: list[str]) -> None:
         if not user:
             fail("ERROR: Please run 'az login' to setup account.")
         print(user)
-    elif verb in ("login --service-principal", "logout --username"):
+    elif verb == "login --service-principal":
+        if os.environ.get("STUB_AZ_LOGIN"):
+            fail(os.environ["STUB_AZ_LOGIN"])
+    elif verb == "logout --username":
         pass
     elif verb == "account list":
         print("\n".join(s for s in os.environ.get("STUB_AZ_SUBS", SUB).split(",") if s))
