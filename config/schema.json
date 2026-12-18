@@ -96,6 +96,12 @@
         "draft": {
           "description": "Open PRs as drafts and leave them draft. Off by default; a layer or you can turn it on.",
           "type": "boolean"
+        },
+        "repos": {
+          "description": "What a PR in each repo needs besides its body: reviewers, labels and a milestone. Keyed by owner/name (case-insensitive); `*` applies to every repo and a repo's own entry merges over it. kyber_pr_meta.py sets them right after the PR opens.",
+          "type": "object",
+          "propertyNames": { "pattern": "^(\\*|[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)$" },
+          "additionalProperties": { "$ref": "#/$defs/prRepoRule" }
         }
       }
     },
@@ -112,6 +118,72 @@
     }
   },
   "$defs": {
+    "prRepoRule": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "reviewers": {
+          "description": "GitHub logins asked to review, in order, until the PR has minReviewers. The PR's author is skipped.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9-]*$" }
+        },
+        "minReviewers": {
+          "description": "Individual people the PR needs, requested or already reviewed. Teams (CODEOWNERS teams too) and bots don't count.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "needsLabel": {
+          "description": "The repo's PR check fails without at least one label.",
+          "type": "boolean"
+        },
+        "needsMilestone": {
+          "description": "The repo's PR check fails without a milestone.",
+          "type": "boolean"
+        },
+        "labels": {
+          "description": "Labels added to every PR. A label the repo doesn't have is reported, never created.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "typeLabels": {
+          "description": "Label per change type (bug, feature, fit-finish, docs, ...), from the ticket's type or the playbook.",
+          "type": "object",
+          "propertyNames": { "pattern": "^[a-z][a-z-]*$" },
+          "additionalProperties": { "type": "string", "minLength": 1 }
+        },
+        "milestoneLabel": {
+          "description": "Also add the label named like the chosen milestone, when the repo has one.",
+          "type": "boolean"
+        },
+        "milestones": {
+          "description": "Milestone per base branch. Checked first; then the ticket's fix version, a release/ or hotfix/ branch's version, and the milestone most merged PRs into that base carry.",
+          "type": "object",
+          "additionalProperties": { "type": "string", "minLength": 1 }
+        },
+        "milestoneFallback": {
+          "description": "Open milestone used when nothing else matches, reported as a fallback.",
+          "type": "string",
+          "minLength": 1
+        },
+        "validator": {
+          "description": "Repo path of the PR body validator, an actions/github-script module like xperiflow's validate-pr.js, run offline on the draft body.",
+          "type": "string",
+          "minLength": 1
+        },
+        "validateCheck": {
+          "description": "Check run that validates the PR's template and fields.",
+          "type": "string",
+          "minLength": 1
+        },
+        "ciStatus": {
+          "description": "Commit status or check run that shows CI started.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
     "nameList": {
       "type": "array",
       "uniqueItems": true,

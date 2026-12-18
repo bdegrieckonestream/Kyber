@@ -20,5 +20,35 @@
     },
     "blocked": []
   },
-  "pr": { "draft": false }
+  "pr": {
+    "draft": false,
+    "repos": {
+      "*": {
+        "minReviewers": 0,
+        "typeLabels": { "bug": "bug", "feature": "enhancement", "docs": "documentation" },
+        "milestoneLabel": false
+      },
+      "DataSenseSoftware/xperiflow": {
+        "reviewers": ["evanrasmussen9", "cstabnick-datasense", "haleyfarkas"],
+        "minReviewers": 2,
+        "needsLabel": true,
+        "needsMilestone": true,
+        "typeLabels": { "bug": "Bug", "fit-finish": "Fit & Finish", "docs": "Documentation" },
+        "milestoneLabel": true,
+        "milestoneFallback": "N/A",
+        "validator": ".github/scripts/validate-pr.js",
+        "validateCheck": "validate",
+        "ciStatus": "circleci/all-tests"
+      },
+      "DataSenseSoftware/synapse": {
+        "reviewers": ["SimonVedder", "mattlindon", "chogan-97"],
+        "minReviewers": 2,
+        "needsLabel": true,
+        "needsMilestone": true,
+        "typeLabels": { "bug": "bug", "fit-finish": "fit & finish", "docs": "documentation" },
+        "milestoneLabel": true,
+        "ciStatus": "Lint, format, typecheck, test, build"
+      }
+    }
+  }
 }

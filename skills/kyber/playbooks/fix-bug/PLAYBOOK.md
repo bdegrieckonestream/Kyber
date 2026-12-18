@@ -2,7 +2,7 @@
 name: fix-bug
 description: "Use when something is broken (a bug ticket, an error, a regression), including a bare ticket link (\"Do this ticket <URL>\") or several in one prompt (\"Triage KEY-1, KEY-2\", \"Do these tickets <URL> <URL>\"): read the ticket and any run variables from the prompt or environment, reproduce the bug before fixing it on the reporter's own environment and data with before screenshots for a UI bug and a failing regression test, find the cause, fix it, prove it with green tests and after screenshots of the same view, open the PR, and report the PR link, screenshots and test results. Several tickets share one setup per environment, then each gets its own branch, test, screenshots and PR (one PR for duplicates), and the reply ends with one triage table."
 metadata:
-  kyber-version: "4"
+  kyber-version: "5"
   origin: kyber
 ---
 
@@ -27,11 +27,11 @@ Kyber's bug playbook. It runs poteto-mode's **Bug fix** playbook (`playbooks/bug
 4. [checkpoint: design] **Plan the fix.** The summary shows the ranked hypotheses with what ruled each out, the surviving mechanism with its evidence, and the fix shape. `architect` first when the fix crosses a function boundary. Name the regression test's seam (`diagnosing-bugs` Phase 5): the lowest layer where the minimised repro fails for the same reason. A regression test is the default. Skip it only when no seam exists short of the full surface (the step 2 loop is then the proof), and write why in the report.
 5. [checkpoint: build] **Fix.** Delegate to a subagent on the run block's `bug-fix` role, with the scope, the loop command and the seam. Turn the minimised repro into a failing test first (the `tdd` skill as the run block resolves it; the RED review gate doesn't apply to bug fixes), run it and keep its failing output, commit it, then commit the fix on top, so the failing repro lands before the fix in history. The smallest change the evidence justifies ships.
 6. [checkpoint: verify] **Prove it.** Fetch the base branch, rebase onto it, then on that branch: re-run the step 2 loop against the original, un-minimised scenario on the same surface and environment, run the regression test, and run the repo's own checks (its test, lint and typecheck commands). Show one passing test or recorded live check per acceptance criterion, with the command and its output. "Inconclusive" or wrong-surface is not a pass. For a browser UI bug, capture the same screen as step 2's screenshot, with the same steps and data, once the loop is green, into the same run folder. The before and after pair goes to the PR through `open-pr` step 5. When the diff changes something a person sees in a browser, the run block's `ui-proof` slot proves it. A fill that verifies an open PR runs after step 7 opens it; this step then records `UI proof: pending`. Then `diagnosing-bugs` Phase 6: grep out every `[DEBUG-` tag and delete throwaway harnesses.
-7. [checkpoint: pr] **Open the PR.** Run Kyber's `open-pr` playbook. The surviving hypothesis goes in the PR body, so the next debugger learns from it.
+7. [checkpoint: pr] **Open the PR.** Run Kyber's `open-pr` playbook, with `--type bug` and the ticket's fix version for its PR fields, so the repo's PR check passes and CI starts without a person adding reviewers, labels or a milestone. The surviving hypothesis goes in the PR body, so the next debugger learns from it.
 
 **Reply:** the report, in this order:
 
-- **PR**: its link.
+- **PR**: its link, its reviewers, labels and milestone (or the commands left to run), and whether the PR check passed and CI started.
 - **Bug and cause**: what was broken, the root cause and the fix.
 - **Reproduced on**: the environment and project (or the tier the surface skill used, and why not the reported one), and each run variable's source (prompt, environment or default), never its value.
 - **Screenshots**: the run folder holding the before and after images, each image's path with one sentence on what it shows, and the PR comment that embeds them.

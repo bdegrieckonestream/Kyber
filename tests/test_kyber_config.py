@@ -157,10 +157,10 @@ def test_layer_entry_may_name_the_layer_folder_or_its_repo(plugin: Path, home: P
 def test_layers_apply_config_under_the_user(plugin: Path, home: Path, team: Path):
     user_config(home, {"schemaVersion": 1, "layers": [str(team)]})
     run = kc.resolve(plugin, home, None)
-    assert run["pr"] == {"draft": True} and run["git"] == {"baseBranch": "dev"}
+    assert run["pr"]["draft"] is True and run["git"] == {"baseBranch": "dev"}
 
     user_config(home, {"schemaVersion": 1, "layers": [str(team)], "pr": {"draft": False}})
-    assert kc.resolve(plugin, home, None)["pr"] == {"draft": False}
+    assert kc.resolve(plugin, home, None)["pr"]["draft"] is False
 
 
 def test_first_listed_layer_wins(plugin: Path, home: Path, team: Path, tmp_path: Path):
@@ -218,7 +218,7 @@ def test_layer_skills_first_wins_and_kyber_skills_win_over_all(plugin: Path, hom
 def test_defaults_without_layers(plugin: Path, home: Path):
     run = kc.resolve(plugin, home, None)
     assert run["layers"] == [] and run["slots"] == {}
-    assert run["pr"] == {"draft": False} and run["git"] == {"baseBranch": None}
+    assert run["pr"]["draft"] is False and run["git"] == {"baseBranch": None}
     assert run["records"] == str(home / "records")
 
 
@@ -417,4 +417,4 @@ def test_repo_config_resolves_without_warnings():
     run = kc.resolve(REPO_ROOT, Path("/nonexistent-kyber-home"), None)
     assert run["warnings"] == []
     assert set(run["extensions"]) == {p.parent.name for p in (REPO_ROOT / "extensions" / "base").glob("*/SKILL.md")}
-    assert run["layers"] == [] and run["pr"] == {"draft": False} and run["skills"] == {}
+    assert run["layers"] == [] and run["pr"]["draft"] is False and run["skills"] == {}
