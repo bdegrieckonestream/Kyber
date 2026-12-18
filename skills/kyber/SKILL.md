@@ -2,7 +2,7 @@
 name: kyber
 description: "Kyber's front door. Routes a task to a playbook, resolves Kyber's config (check-in level, disabled items, model roles, team layers, slots, extension skills), runs the steps, proves the result, and records the run (step timing, usage line, feedback). Use for /kyber, /kyber <task>, /kyber setup, /kyber setup update, /kyber feedback <note>, /kyber retro, or starting any task in a repo that uses Kyber."
 metadata:
-  kyber-version: "14"
+  kyber-version: "15"
   origin: kyber
 ---
 
@@ -17,7 +17,7 @@ This file's folder is `<kyber>`: put its absolute path wherever this file says `
 1. **Resolve config.** List the model slugs your `Task` tool accepts (its `model` parameter) into a temp file, one per line, then run `python3 <kyber>/scripts/kyber_config.py resolve --available <file>`. Leave out `--available` only when you can't list them. Exit 2 means the merged config (`config/defaults.json`, the team layers' config, and `~/.kyber/config.json`) is invalid: show the error, point to `/kyber setup`, and stop. Otherwise keep the printed block; it is the **run block**, and it holds the check-in level, disabled items, settings, records folder, team layers, resolved model roles, slots and extensions for this run. Show its `# warning` lines to the user once. On a cloud VM the person's config reaches the run through the repo's `.kyber/config.json` or their config repo, not `~/.kyber`. When the block has the warning `no Kyber config found on this cloud VM`, tell the user that once and run **Cloud Agent VMs** in `<kyber>/references/setup.md` now: ask the setup questions, write the answers to the repo's `.kyber/config.json`, then continue with the new run block. Never continue on defaults without saying so, and never stop the run for the lack of a config. A warning like `using inherit-parent` means a configured model isn't available on this VM; the run goes on with the parent model.
 2. **Personal router rules.** If the run block's extensions list `kyber`, read that file now. Its rules take precedence over this file.
 3. **Load poteto-mode.** Read `<kyber>/../poteto-mode/SKILL.md` in full and follow it. Where it and this file differ, this file wins.
-4. **Route.** Kyber's own playbooks come first (see **Playbooks**); when none fits, pick the playbook per poteto-mode's Playbooks section. A playbook in the run block's disabled playbooks doesn't exist for routing, and neither does a disabled skill. Never ask the user which playbook or skill to use.
+4. **Route.** Kyber's own playbooks come first (see **Playbooks**); when none fits, pick the playbook per poteto-mode's Playbooks section. A bare ticket link ("Do this ticket <URL>") routes on the ticket's type, read through the `ticket-tracker` slot: a bug goes to `fix-bug`, whose defaults need nothing more in the prompt. A playbook in the run block's disabled playbooks doesn't exist for routing, and neither does a disabled skill. Never ask the user which playbook or skill to use.
 5. **Start the run record** (below) and add its `run: <id>` line to the run block.
 6. **Copy the steps into the todo list**, tagged with checkpoints (below), then run them, timing each one.
 7. **Branch.** Before the first edit, fetch the base branch (the run block's `git.baseBranch`, else the repo's default branch) and create the run's branch from it. The name comes from the personal router rules when they set one, else the `branch-naming` slot (see **Slots**).
