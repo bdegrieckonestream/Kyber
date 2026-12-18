@@ -21,7 +21,7 @@ EXAMPLE = """APIM_DC_PRIMARY_KEY='{{APIM_DC_PRIMARY_KEY}}'
 AZURE_CLIENT_ID='{{AZURE_CLIENT_ID}}'
 AZURE_STORAGE_ACCOUNT_NAME='{{AZURE_STORAGE_ACCOUNT_NAME}}'
 AZURE_STORAGE_CONNECTION_STRING='{{AZURE_STORAGE_CONNECTION_STRING}}'
-SITE_NAME='{{USERNAME}}'
+SITE_NAME='ais-local-{{USERNAME}}.onestreamtest.com-AIS1'
 MSSQL_HOST=sql-server
 MSSQL_SA_PASSWORD='replace-with-local-password'
 SQL_PASSWORD='replace-with-local-password'
@@ -43,9 +43,11 @@ class FakeShell(lb.IShell):
         self.running = list(running)
         self.projects = projects
         self.calls: list[list[str]] = []
+        self.envs: list[dict] = []
 
     def run(self, args, *, cwd=None, env=None, timeout=None):
         self.calls.append([str(a) for a in args])
+        self.envs.append(dict(env or {}))
         text = " ".join(str(a) for a in args)
         if args[:3] == ["docker", "image", "inspect"]:
             return (0 if self.image else 1), ""
@@ -94,21 +96,49 @@ def run_main(shell, xpf: Path, *args: str, env=SECRETS) -> int:
     return lb.main([args[0], "--xperiflow", str(xpf), *args[1:]], shell=shell, env=env)
 
 
-def test_a_clean_machine_without_site_name_fails_once_naming_both_team_secrets(xpf, capsys):
+def test_a_clean_machine_without_a_feed_token_fails_once_naming_every_token_that_would_do(xpf, capsys):
     shell = FakeShell(tools=set(), paths=set(), image=False, venv=False)  # pragma: allowlist secret
     assert run_main(shell, xpf, "prepare", env={}) == 1
     out = capsys.readouterr().out
     [fail] = [l for l in out.splitlines() if l.startswith("FAIL")]
-    assert "secrets" in fail and "SITE_NAME" in fail and "UV_PUBLISH_TOKEN" in fail
+    assert "secrets" in fail and all(name in fail for name in ("UV_PUBLISH_TOKEN", "AZURE_DEV_OPS_PAT", "XPF_PACKAGE_PAT"))
+    assert "SITE_NAME" not in fail
     assert "team or environment secret" in fail and "Cursor Settings > Cloud Agents > Secrets" in fail and "Teams get no personal secrets" in fail
     assert not any(c.startswith(("sudo", "bash", "docker compose")) for c in shell.commands())
     assert not (xpf / "container.env").exists()
 
 
 def test_the_feed_token_is_needed_only_while_the_venv_or_image_is_missing(xpf):
-    env = {"SITE_NAME": "site"}
-    assert boot(FakeShell(), xpf, env).missing_secrets() == []
-    assert boot(FakeShell(image=False), xpf, env).missing_secrets() == ["UV_PUBLISH_TOKEN"]  # pragma: allowlist secret
+    assert boot(FakeShell(), xpf, {}).missing_secrets() == []
+    assert boot(FakeShell(image=False), xpf, {}).missing_secrets() == [lb.FEED_SECRET]  # pragma: allowlist secret
+
+
+def test_a_teams_run_with_only_the_team_feed_token_needs_no_other_secret(xpf, capsys):
+    team = {"XPF_PACKAGE_PAT": "team-pat-value", "USER": "ubuntu"}
+    shell = FakeShell(image=False, venv=False)  # pragma: allowlist secret
+    assert run_main(shell, xpf, "prepare", env=team) == 0
+    assert run_main(shell, xpf, "engine", "--project-ids", "13", env=team) == 0
+    out = capsys.readouterr().out
+    assert "feed token from XPF_PACKAGE_PAT" in out and "team-pat-value" not in out
+    uv = [e for c, e in zip(shell.calls, shell.envs) if c[1:2] == ["sync"]]
+    assert uv and all(e["UV_INDEX_ONESTREAM_PASSWORD"] == "team-pat-value" for e in uv)
+    [build] = [e for c, e in zip(shell.calls, shell.envs) if c[:2] == ["docker", "build"]]
+    assert build["UV_PUBLISH_TOKEN"] == "team-pat-value"
+    site = lb.env_values((xpf / "container.env").read_text())["SITE_NAME"]
+    assert site == "ais-local-ubuntu.onestreamtest.com-AIS1-cloud" and f"SITE_NAME {site} from container.env.example's template" in out
+
+
+def test_the_personal_feed_token_wins_over_the_team_one(xpf):
+    env = {"XPF_PACKAGE_PAT": "team", "AZURE_DEV_OPS_PAT": "ado", "UV_PUBLISH_TOKEN": "uv"}
+    assert boot(FakeShell(), xpf, env).feed_token() == ("UV_PUBLISH_TOKEN", "uv")
+    assert boot(FakeShell(), xpf, {k: env[k] for k in ("XPF_PACKAGE_PAT", "AZURE_DEV_OPS_PAT")}).feed_token() == ("AZURE_DEV_OPS_PAT", "ado")
+
+
+def test_a_venv_without_the_onestream_feed_packages_is_not_ready(xpf):
+    shell = FakeShell()
+    boot(shell, xpf)._venv_ready()
+    [probe] = [c for c in shell.calls if "import pyodbc" in " ".join(c)]
+    assert "environment.cloud_sync.storage_copy" in probe[-1]
 
 
 def test_a_container_env_kyber_did_not_write_is_kept_and_needs_no_site_name(xpf, capsys):
@@ -205,3 +235,14 @@ def test_a_dry_run_changes_nothing(xpf, capsys):
     assert all(c.startswith(("docker info", "docker image inspect", "docker ps")) or "import pyodbc" in c for c in shell.commands())
     out = capsys.readouterr().out
     assert "would install" in out and "would stop xperiflow-fastapi" in out
+
+
+def test_a_daemon_started_in_the_background_does_not_hold_the_callers_output_open(tmp_path):
+    import subprocess
+    import time
+
+    script = f"false || pgrep -x no-such-daemon-here >/dev/null || {lb.detached('sleep 30', str(tmp_path / 'log'))}"  # pragma: allowlist secret
+    started = time.monotonic()
+    proc = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=20)  # pragma: allowlist secret
+    assert proc.returncode == 0 and time.monotonic() - started < 5
+    subprocess.run(["pkill", "-f", "^sleep 30$"], check=False)  # pragma: allowlist secret

@@ -102,7 +102,7 @@ if ($engineUp) {
   if ($names -contains 'sql-server') { $sql += 'the sql-server container' }
   foreach ($port in 1433, 14330) { if (Listening $port) { $sql += "a listener on port $port" } }
   $root = -not $onWindows -and ((& id -u 2>$null) -eq '0' -or ((Tool sudo) -and $(& sudo -n true *> $null; $LASTEXITCODE -eq 0)))  # pragma: allowlist secret
-  $pull = 'Kyber xpf-cloud-pull: cloud_pull.ps1 -Platform linux installs Docker, SQL Server 2025, Azurite and the engine, pulls a project and starts the engine; it needs the team secrets SITE_NAME and UV_PUBLISH_TOKEN'
+  $pull = 'Kyber xpf-cloud-pull: cloud_pull.ps1 -Platform linux installs Docker, SQL Server 2025, Azurite and the engine, pulls a project and starts the engine; it needs a feed token (UV_PUBLISH_TOKEN, AZURE_DEV_OPS_PAT or the team XPF_PACKAGE_PAT) and the service principal (AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_CLIENT_SECRET)'
   if ($dockerUp) { Report FAIL 'xperiflow engine' "no answer from $Engine/tsf/v1/projects, but Docker runs here: start xperiflow's docker/mounted-app stack, or pull a project with $pull (SETUP.md: Xperiflow)" }
   elseif ($sql.Count) { Report FAIL 'xperiflow engine' "no answer from $Engine/tsf/v1/projects; SQL Server is here ($($sql -join ', ')), so start the engine against it (SETUP.md: Xperiflow)" }
   elseif ($root) { Report FAIL 'xperiflow engine' "no answer from $Engine/tsf/v1/projects and no Docker or SQL Server yet; this Linux machine can host one: $pull (SETUP.md: Xperiflow)" }
