@@ -54,6 +54,11 @@ $kyberImport = if ($Platform -eq 'auto') { -not $onWindows -or $cloudAgent } els
 if ($kyberImport -and $onWindows) { Report OK 'platform' "Windows$(if ($cloudAgent) { ' cloud agent' }): cloud_pull.ps1 imports over SQL authentication (linux_import.py, .env's SQL_USER; SQL Server needs mixed mode), then runs the pull with --skip-import" }
 elseif ($kyberImport) { Report OK 'platform' 'Linux: cloud_pull.ps1 imports over SQL authentication with a Linux sqlpackage (linux_import.py), then runs the pull with --skip-import' }
 else { Report OK 'platform' 'Windows: the pull imports with sqlpackage.exe and Windows authentication' }
+$bootstraps = $kyberImport -and -not $onWindows
+# On Linux cloud_pull.ps1 installs and starts what is missing, so a gap it fills is a WARN, not a FAIL.
+function Gap([string]$What, [string]$Detail) {
+  if ($bootstraps) { Report WARN $What "$Detail; cloud_pull.ps1 sets it up (linux_bootstrap.py prepare)" } else { Report FAIL $What $Detail }
+}
 
 # Checkout
 if (-not (Test-Path (Join-Path $Xperiflow 'environment/cloud_sync'))) {
@@ -61,6 +66,15 @@ if (-not (Test-Path (Join-Path $Xperiflow 'environment/cloud_sync'))) {
   Write-Output ''; Write-Output "How-to: $howTo"; exit 1
 }
 Report OK 'xperiflow checkout' $Xperiflow
+if ($bootstraps) {
+  $py3 = Tool python3
+  if (-not $py3) { Report FAIL 'python3' 'not on PATH; cloud_pull.ps1 sets Linux up with linux_bootstrap.py, which needs it' }
+  else {
+    $out = @(& $py3.Source (Join-Path $PSScriptRoot 'linux_bootstrap.py') secrets --xperiflow $Xperiflow)
+    if ($LASTEXITCODE -eq 0) { Report OK 'team secrets' 'SITE_NAME and the feed token are set, or not needed (values not shown)' }
+    else { Report FAIL 'team secrets' ((@($out) -match '^FAIL' | Select-Object -First 1) -replace '^FAIL\s+secrets\s+', '') }
+  }
+}
 if (Test-Path (Join-Path $Xperiflow '.claude/skills/xpf-cloud-pull/SKILL.md')) { Report OK 'xperiflow skill' '.claude/skills/xpf-cloud-pull/SKILL.md (follow it for the pull)' }
 else { Report WARN 'xperiflow skill' 'no .claude/skills/xpf-cloud-pull/SKILL.md on this branch; follow the how-to page instead, not memory' }
 $pitfalls = Join-Path $Xperiflow 'docs/worklog/2026-10-22-restore-db-skill/pitfalls.md'
@@ -79,7 +93,7 @@ if ($kyberImport) {
   if ($sp) {
     $v = "$(& $sp /version 2>$null)".Trim()
     if ($LASTEXITCODE -eq 0 -and $v) { Report OK 'sqlpackage' "$v at $sp" } else { Report FAIL 'sqlpackage' "$sp does not run (sqlpackage /version); unzip $zip again$(if (-not $onWindows) { ' and chmod +x it' })" }
-  } else { Report FAIL 'sqlpackage' "no sqlpackage (SQLPACKAGE, PATH, ~/sqlpackage$(if ($onWindows) { ' or environment/cloud_sync/bin' })); unzip $zip to ~/sqlpackage$(if (-not $onWindows) { ' and chmod +x ~/sqlpackage/sqlpackage' })" }
+  } else { Gap 'sqlpackage' "no sqlpackage (SQLPACKAGE, PATH, ~/sqlpackage$(if ($onWindows) { ' or environment/cloud_sync/bin' })); unzip $zip to ~/sqlpackage$(if (-not $onWindows) { ' and chmod +x ~/sqlpackage/sqlpackage' })" }
 } else {
   # pull_from_cloud.py looks only in environment/cloud_sync/bin, and downloads an old build when it finds none there.
   $binRel = 'environment/cloud_sync/bin'
@@ -91,7 +105,7 @@ if ($kyberImport) {
     else { Report FAIL 'sqlpackage' "$v in $binRel fails on Import; put 170.3.93.6 or later from https://aka.ms/sqlpackage-windows in $binRel (how-to: Steps, [preflight])" }
   } else { Report FAIL 'sqlpackage' "none in $binRel; the auto-download fetches 170.0.94.3, which fails on Import. Unzip 170.3.93.6 or later from https://aka.ms/sqlpackage-windows into $binRel/sqlpackage first (how-to: Steps, [preflight])" }
 }
-if (Tool az) { Report OK 'az' 'Azure CLI on PATH' } else { Report FAIL 'az' 'not on PATH; install the Azure CLI (winget install Microsoft.AzureCLI), then az login' }
+if (Tool az) { Report OK 'az' 'Azure CLI on PATH' } else { Gap 'az' "not on PATH; install the Azure CLI ($(if ($onWindows) { 'winget install Microsoft.AzureCLI' } else { 'https://aka.ms/InstallAzureCLIDeb' })), then az login" }
 if (Tool azcopy) { Report OK 'azcopy' 'on PATH' } else { Report WARN 'azcopy' 'not on PATH; [storage-copy] uses azcopy (or --copy-via-caller-vm); the how-to does not say whether the pull fetches it' }
 if (Tool sqlcmd) { Report OK 'sqlcmd' 'on PATH (version and stamp queries)' } else { Report WARN 'sqlcmd' 'not on PATH; the how-to''s version, stamp and FKUseCaseID checks use it (or run them in SSMS)' }
 
@@ -106,7 +120,7 @@ if (Test-Path $envFile) {
   if ($storage -match ';\s*;|;\s*$') { Report FAIL '.env' "AZURE_STORAGE_CONNECTION_STRING has an empty part (a trailing or doubled ';', common when pasting Azurite's string); xperiflow's parser rejects it, so drop the extra ';'" }
   $shadowed = Get-ShadowedLocalSettings $envFile
   if ($shadowed.Count) { Report WARN 'local target' "the process environment sets $($shadowed.Keys -join ', ') to values other than .env's; the pull's session would prefer them, so cloud_pull.ps1 passes .env's values to the pull (values not shown)" }
-} else { Report FAIL '.env' "no .env at $Xperiflow; the pull reads the local settings from it" }
+} else { Gap '.env' "no .env at $Xperiflow; the pull reads the local settings from it" }
 
 # The environment and its CLOUD_* values (QA gate, then discovery in Azure)
 $cloudFile = Join-Path $Xperiflow ".env.cloud.$SourceEnv"
@@ -209,7 +223,7 @@ if ($Offline) {
     $ok = $LASTEXITCODE -eq 0
     $major = if ($ok) { "$(& $sqlcmd -S $sqlServer -U $sqlUser -C -l 5 -b -h -1 -W -Q "SET NOCOUNT ON; SELECT SERVERPROPERTY('ProductMajorVersion')" 2>$null)".Trim() }
     Remove-Item Env:SQLCMDPASSWORD
-    if (-not $ok) { Report FAIL 'local sql' "FRAMEWORK_DATABASE_RESOURCE does not answer to .env's SQL_USER with SQL authentication; start SQL Server (xperiflow's docker/mounted-app stack) or fix .env" }
+    if (-not $ok) { Gap 'local sql' "FRAMEWORK_DATABASE_RESOURCE does not answer to .env's SQL_USER with SQL authentication; start SQL Server (xperiflow's docker/mounted-app stack) or fix .env" }
     elseif ($admin -ne '1') { Report FAIL 'local sql' ".env's SQL_USER $sqlUser is not a sysadmin; the import creates databases and remaps users (the Docker stack uses sa)" }
     else { Report OK 'local sql' "answers with SQL authentication as $sqlUser, a sysadmin" }
     if ($ok -and $major -match '^\d+$' -and [int]$major -lt 17) { Report WARN 'local sql version' "SQL Server major $major; a bacpac with a VECTOR column (aistage-ais1 FOR_13's TargetEmbeddings) imports only into SQL Server 2025 (major 17) or later, so its import fails with 'Cannot find data type VECTOR'" }

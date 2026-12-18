@@ -26,6 +26,11 @@
   bin/**/sqlpackage.exe, a link to it (on Windows a copy of its folder) is made there, because the pull looks for that
   file even with --skip-import. SQL Server must be 2025 or later (VECTOR columns) and accept SQL logins. With --skip-import given, Kyber
   imports nothing.
+  On Linux, Kyber's import first sets the machine up with linux_bootstrap.py prepare (skip it with -NoBootstrap): the
+  secrets it needs (one FAIL naming the team secret to add, such as SITE_NAME), the tools, Docker, xperiflow's
+  container.env and .env, the checkout's .venv (the default -Python), and SQL Server 2025 plus Azurite from xperiflow's
+  docker/mounted-app stack. Without .env.cloud.<env> it runs cloud_pull_secrets.ps1 write and removes the file at the
+  end. After the copy, linux_bootstrap.py engine builds and starts the engine and checks it lists the pulled projects.
 
 .EXAMPLE
   & <skill>\scripts\cloud_pull.ps1 -Xperiflow C:\src\xperiflow -SourceEnv aistage-ais1 -ProjectIds 12,15
@@ -41,6 +46,7 @@ param(
   [string]$Map = (Join-Path $PSScriptRoot '../environments.json'),
   [ValidateSet('auto', 'windows', 'linux')][string]$Platform = 'auto',
   [string]$SqlPackage,
+  [switch]$NoBootstrap,
   [Parameter(ValueFromRemainingArguments)][string[]]$PullArgs
 )
 $ErrorActionPreference = 'Continue'
@@ -48,7 +54,22 @@ Import-Module (Join-Path $PSScriptRoot 'CloudPullDiscovery.psm1') -Force
 Import-Module (Join-Path $PSScriptRoot 'CursorEgress.psm1') -Force
 
 function Report([string]$Level, [string]$What, [string]$Detail) { Write-Output ('{0,-4}  {1,-16} {2}' -f $Level, $What, $Detail) }
-function Stop([string]$What, [string]$Detail) { Report FAIL $What $Detail; exit 1 }
+$script:wroteCloudEnv = $false  # pragma: allowlist secret
+function Finish([int]$Code) {
+  if ($script:wroteCloudEnv) {
+    & (Join-Path $PSScriptRoot 'cloud_pull_secrets.ps1') remove -Xperiflow $Xperiflow -SourceEnv $SourceEnv -Map $Map | Out-Null
+    Report OK 'env file' ".env.cloud.$SourceEnv removed"
+  }
+  exit $Code
+}
+function Stop([string]$What, [string]$Detail) { Report FAIL $What $Detail; Finish 1 }
+function Complete {
+  if ($bootstrap -and -not $dry) {
+    & $bootPython (Join-Path $PSScriptRoot 'linux_bootstrap.py') engine --xperiflow $Xperiflow --project-ids $ids
+    if ($LASTEXITCODE -ne 0) { Finish 1 }
+  }
+  Finish 0
+}
 function Find-PyxperiflowPython {
   # A conda env keeps its interpreter at the root on Windows and under bin/ elsewhere.
   $rel = if ($env:OS -eq 'Windows_NT') { 'python.exe' } else { 'bin/python' }
@@ -65,26 +86,40 @@ $onWindows = $env:OS -eq 'Windows_NT'
 $cloudAgent = Test-CursorCloudAgent
 # Off Windows, and on any cloud agent (xperiflow's Windows import adds a SQL firewall rule), Kyber imports over SQL authentication.
 $kyberImport = if ($Platform -eq 'auto') { -not $onWindows -or $cloudAgent } else { $Platform -eq 'linux' }
+$ids = (@($ProjectIds) -join ',') -replace '\s', ''
+$passed = @($PullArgs | Where-Object { $_ })
+$dry = $passed -contains '--dry-run'
+$bootstrap = $kyberImport -and -not $onWindows -and -not $NoBootstrap
 if (-not (Test-Path (Join-Path $Xperiflow 'environment/cloud_sync'))) { Stop 'xperiflow' "$Xperiflow has no environment/cloud_sync; check out a branch with the cloud pull" }
-if (-not (Test-Path (Join-Path $Xperiflow ".env.cloud.$SourceEnv"))) { Stop 'env file' "no .env.cloud.$SourceEnv in $Xperiflow; run cloud_pull_secrets.ps1 write first" }
 $plan = Get-CloudPullPlan -SourceEnv $SourceEnv -Map $Map
 if ($plan.Refusal) { Stop 'environment' $plan.Refusal }
+if ($bootstrap) {
+  $bootPython = (Get-Command python3 -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+  if (-not $bootPython) { Stop 'bootstrap' 'no python3 on PATH to run linux_bootstrap.py; install python3, or set the machine up by hand and pass -NoBootstrap' }
+  & $bootPython (Join-Path $PSScriptRoot 'linux_bootstrap.py') prepare --xperiflow $Xperiflow @(if ($dry) { '--dry-run' })
+  if ($LASTEXITCODE -ne 0) { Finish 1 }
+  $venv = Join-Path $Xperiflow '.venv/bin/python'
+  if (-not $Python -and (Test-Path $venv)) { $Python = $venv; Report OK 'python' "$venv (the checkout's .venv)" }
+}
+if (-not (Test-Path (Join-Path $Xperiflow ".env.cloud.$SourceEnv"))) {
+  if (-not $bootstrap) { Stop 'env file' "no .env.cloud.$SourceEnv in $Xperiflow; run cloud_pull_secrets.ps1 write first" }
+  & (Join-Path $PSScriptRoot 'cloud_pull_secrets.ps1') write -Xperiflow $Xperiflow -SourceEnv $SourceEnv -Map $Map
+  if ($LASTEXITCODE -ne 0) { Stop 'env file' "cloud_pull_secrets.ps1 write could not write .env.cloud.$SourceEnv (above)" }
+  $script:wroteCloudEnv = $true  # pragma: allowlist secret
+}
 if (-not $Python) {
   $Python = Find-PyxperiflowPython
   if ($Python) { Report OK 'python' "$Python (the pyxperiflow conda env)" }
   else { $Python = 'python'; Report WARN 'python' 'no pyxperiflow conda env found (CONDA_PREFIX, conda env list); using python on PATH. Pass -Python with the env''s interpreter if the pull fails to import' }
 }
 
-$ids = (@($ProjectIds) -join ',') -replace '\s', ''
-$passed = @($PullArgs | Where-Object { $_ })
 $own = @($passed | Where-Object { $_ -in '--skip-container-copy', '--copy-via-caller-vm' })
-$dry = $passed -contains '--dry-run'
 $kyberImports = $kyberImport -and $passed -notcontains '--skip-import'
 
 if ($kyberImport) {
   $found = Find-KyberSqlPackage -Xperiflow $Xperiflow -Given $SqlPackage
   if (-not $found -and $onWindows) { Stop 'sqlpackage' 'no sqlpackage: pass -SqlPackage, set SQLPACKAGE, or unzip https://aka.ms/sqlpackage-windows into environment/cloud_sync/bin/sqlpackage' }
-  if (-not $found) { Stop 'sqlpackage' 'no Linux sqlpackage: pass -SqlPackage, set SQLPACKAGE, or unzip https://aka.ms/sqlpackage-linux to ~/sqlpackage (chmod +x ~/sqlpackage/sqlpackage)' }
+  if (-not $found) { Stop 'sqlpackage' "no Linux sqlpackage: $(if ($NoBootstrap) { 'drop -NoBootstrap to install it, ' })pass -SqlPackage, set SQLPACKAGE, or unzip https://aka.ms/sqlpackage-linux to ~/sqlpackage (chmod +x ~/sqlpackage/sqlpackage)" }
   $found = (Resolve-Path $found).Path
   $bin = Join-Path $Xperiflow 'environment/cloud_sync/bin'
   if (-not (Get-ChildItem $bin -Recurse -Filter 'sqlpackage.exe' -ErrorAction SilentlyContinue | Select-Object -First 1)) {
@@ -158,8 +193,8 @@ if ($kyberImport) {
   & $Python (Join-Path $PSScriptRoot 'engine_pointers.py') @pointerArgs
   if ($LASTEXITCODE -ne 0) { Stop 'engine pointers' 'the databases are pulled but the projects still name .env''s SQL server, which the Docker engine can''t reach (above); fix it and rerun with --skip-import' }
 }
-if (-not $kyberCopies) { exit 0 }
-if ($dry) { Report OK 'copy' "dry run: after a real pull, the containers its SystemInfo rows name are copied with the SAS from $($sasInfo.Source)"; exit 0 }
+if (-not $kyberCopies) { Complete }
+if ($dry) { Report OK 'copy' "dry run: after a real pull, the containers its SystemInfo rows name are copied with the SAS from $($sasInfo.Source)"; Complete }
 
 $listed = & $Python (Join-Path $PSScriptRoot 'pull_containers.py') --xperiflow $Xperiflow --source-env $SourceEnv --project-ids $ids 2>&1
 $text = @($listed | ForEach-Object { "$_" })
@@ -167,8 +202,8 @@ if ($LASTEXITCODE -ne 0) { Stop 'containers' "can't list the pulled containers: 
 try { $found = ($text | Select-Object -Last 1) | ConvertFrom-Json } catch { Stop 'containers' "pull_containers.py printed no container list: $(($text | Select-Object -Last 1))" }
 foreach ($name in @($found.unmatched)) { if ($name) { Report WARN 'containers' "$name carries neither site's hash; not copied" } }
 $pairs = @($found.pairs)
-if (-not $pairs.Count) { Report OK 'copy' 'the pulled SystemInfo rows name no containers; nothing to copy'; exit 0 }
+if (-not $pairs.Count) { Report OK 'copy' 'the pulled SystemInfo rows name no containers; nothing to copy'; Complete }
 
 & (Join-Path $PSScriptRoot 'cloud_storage_copy.ps1') -SourceEnv $SourceEnv -Container ($pairs | ForEach-Object { $_.cloud }) -LocalContainer ($pairs | ForEach-Object { $_.local }) -Xperiflow $Xperiflow -Map $Map
 if ($LASTEXITCODE -ne 0) { Stop 'copy' 'the databases are pulled but the storage copy failed (above); fix it and rerun with --skip-import' }
-exit 0
+Complete

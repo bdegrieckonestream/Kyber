@@ -861,9 +861,21 @@ def sqlpackage(tmp_path: Path, pull_env: dict[str, str]) -> Path:
     return tool
 
 
-def linux_pull(repo: Path, map_file: Path, env: dict[str, str], tool: Path | None, *extra: str):
+def linux_pull(repo: Path, map_file: Path, env: dict[str, str], tool: Path | None, *extra: str, bootstrap: bool = False):  # pragma: allowlist secret
     env = {k: v for k, v in env.items() if k.upper() != "OS"}
-    return cloud_pull(repo, map_file, env, *(["-SqlPackage", str(tool)] if tool else []), *extra, platform="linux")
+    return cloud_pull(repo, map_file, env, *(["-SqlPackage", str(tool)] if tool else []), *([] if bootstrap else ["-NoBootstrap"]), *extra, platform="linux")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the bootstrap is Linux only")
+def test_linux_without_site_name_names_the_team_secret_and_pulls_nothing(tmp_path, map_file, pull_env, sqlpackage):
+    pull_env[SAS_STAGE] = SAS
+    env = {k: v for k, v in pull_env.items() if k not in ("SITE_NAME", "UV_PUBLISH_TOKEN")}
+    repo = pull_checkout(tmp_path)
+    result = linux_pull(repo, map_file, env, sqlpackage, bootstrap=True)  # pragma: allowlist secret
+    assert result.returncode == 1, result.stdout
+    [fail] = lines(result, "FAIL", "secrets")
+    assert "SITE_NAME" in fail and "UV_PUBLISH_TOKEN" in fail and "team or environment secret" in fail and "Teams get no personal secrets" in fail
+    assert not pull_calls(tmp_path) and not (repo / "container.env").exists()
 
 
 def test_linux_plans_the_kyber_import_then_pulls_with_skip_import(tmp_path, map_file, pull_env, sqlpackage):
@@ -984,6 +996,17 @@ def test_the_preflight_on_a_windows_cloud_agent_checks_the_sql_auth_import(tmp_p
     with_graph(tmp_path, az_env, [], {"kvaisqa2": "ok"})
     result = check(checkout(tmp_path, None), map_file, offline=True, env=az_env)  # pragma: allowlist secret
     assert "Windows cloud agent: cloud_pull.ps1 imports over SQL authentication" in result.stdout
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the bootstrap is Linux only")
+def test_the_preflight_on_linux_names_the_missing_team_secret_and_lets_the_bootstrap_fill_tools(tmp_path, map_file, az_env):
+    env = {k: v for k, v in az_env.items() if k not in ("SITE_NAME", "UV_PUBLISH_TOKEN", "OS")}
+    env["PATH"] = os.pathsep.join(p for p in env["PATH"].split(os.pathsep) if not (Path(p) / "sqlpackage").exists())
+    env["HOME"] = str(tmp_path / "home")
+    result = check(checkout(tmp_path, None), map_file, offline=True, env=env, extra=["-Platform", "linux"])  # pragma: allowlist secret
+    [fail] = lines(result, "FAIL", "team secrets")
+    assert "SITE_NAME" in fail and "team or environment secret" in fail
+    assert lines(result, "WARN", "sqlpackage") and "cloud_pull.ps1 sets it up" in result.stdout
 
 
 def test_a_cloud_agent_without_a_sas_never_lets_the_pull_add_a_storage_rule(tmp_path, map_file, pull_env, sqlpackage):

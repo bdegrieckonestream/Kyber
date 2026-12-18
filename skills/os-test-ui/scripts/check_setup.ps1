@@ -72,19 +72,46 @@ if (Test-Path "$Synapse/package.json") {
   if (Test-Path "$Synapse/node_modules/@onestack") { Report OK 'synapse install' 'node_modules\@onestack present, so the feed worked at least once' } else { Report WARN 'synapse install' 'no node_modules\@onestack; run `npm ci` once in the checkout to prove the feed credential (SETUP.md: Synapse)' }
 } else { Report FAIL 'synapse checkout' "no package.json at $Synapse; clone it there, or set OS_TEST_UI_SYNAPSE to the clone (SETUP.md: Synapse)" }
 
-# Engine
+# Engine, and whether this machine can host one
+function Listening([int]$Port) {
+  if (Get-Command Get-NetTCPConnection -ErrorAction SilentlyContinue) { return [bool](Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue | Select-Object -First 1) }
+  [bool](@([System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() | Where-Object Port -eq $Port).Count)
+}
+$dockerUp = $false  # pragma: allowlist secret
+$names = @()
+if (Tool docker) {
+  $names = @(docker ps --format '{{.Names}}' 2>$null)
+  $dockerUp = $LASTEXITCODE -eq 0
+}
+$engineUp = $false  # pragma: allowlist secret
 try {
   $projects = (Invoke-RestMethod -TimeoutSec 30 "$Engine/tsf/v1/projects").data.datatable.data
+  $engineUp = $true  # pragma: allowlist secret
   $count = @($projects).Count
   if ($count -gt 0) { Report OK 'xperiflow engine' "$Engine answers; $count projects" } else { Report WARN 'xperiflow engine' "$Engine answers but has no projects; most states will need the mock (SETUP.md: Xperiflow)" }
-} catch { Report FAIL 'xperiflow engine' "no answer from $Engine/tsf/v1/projects (SETUP.md: Xperiflow)" }
-
-if (Tool docker) {
-  $names = docker ps --format '{{.Names}}' 2>$null
-  if ($LASTEXITCODE -eq 0 -and ($names -contains 'xperiflow-fastapi')) { Report OK 'docker' 'xperiflow-fastapi running (engine is Docker)' }
-  elseif ($LASTEXITCODE -eq 0) { Report OK 'docker' 'running; no xperiflow-fastapi, so the engine is IIS' }
-  else { Report WARN 'docker' 'CLI present but the daemon does not answer; fine if the engine is IIS' }
-} else { Report OK 'docker' 'not installed; fine if the engine is IIS' }
+} catch { }
+if ($engineUp) {
+  if ($names -contains 'xperiflow-fastapi') { Report OK 'docker' 'xperiflow-fastapi running (engine is Docker)' }
+  elseif ($dockerUp) { Report OK 'docker' 'running; no xperiflow-fastapi, so the engine is IIS' }
+} else {
+  $sql = @()
+  if ($onWindows) {
+    if (Get-Service -Name 'MSSQL*' -ErrorAction SilentlyContinue | Where-Object Name -notlike 'MSSQLFDLauncher*' | Select-Object -First 1) { $sql += 'a SQL Server service' }
+  }
+  if (Get-Process -Name sqlservr -ErrorAction SilentlyContinue) { $sql += 'a sqlservr process' }
+  if ($names -contains 'sql-server') { $sql += 'the sql-server container' }
+  foreach ($port in 1433, 14330) { if (Listening $port) { $sql += "a listener on port $port" } }
+  $root = -not $onWindows -and ((& id -u 2>$null) -eq '0' -or ((Tool sudo) -and $(& sudo -n true *> $null; $LASTEXITCODE -eq 0)))  # pragma: allowlist secret
+  $pull = 'Kyber xpf-cloud-pull: cloud_pull.ps1 -Platform linux installs Docker, SQL Server 2025, Azurite and the engine, pulls a project and starts the engine; it needs the team secrets SITE_NAME and UV_PUBLISH_TOKEN'
+  if ($dockerUp) { Report FAIL 'xperiflow engine' "no answer from $Engine/tsf/v1/projects, but Docker runs here: start xperiflow's docker/mounted-app stack, or pull a project with $pull (SETUP.md: Xperiflow)" }
+  elseif ($sql.Count) { Report FAIL 'xperiflow engine' "no answer from $Engine/tsf/v1/projects; SQL Server is here ($($sql -join ', ')), so start the engine against it (SETUP.md: Xperiflow)" }
+  elseif ($root) { Report FAIL 'xperiflow engine' "no answer from $Engine/tsf/v1/projects and no Docker or SQL Server yet; this Linux machine can host one: $pull (SETUP.md: Xperiflow)" }
+  else {
+    Report FAIL 'xperiflow engine' "no answer from $Engine/tsf/v1/projects (SETUP.md: Xperiflow)"
+    $fix = if ($onWindows) { 'install Docker Desktop, or SQL Server 2025 and the IIS engine (on the Forecast React Windows VM: scripts/environments/forecast-react/setup-windows.ps1 install, as admin), or run on a Linux cloud agent with sudo' } else { 'run on a Linux machine with sudo, or install Docker here' }
+    Report FAIL 'machine' "can't host the local engine: no Docker daemon and no SQL Server (service, process, or listener on 1433 or 14330)$(if (-not $onWindows) { ', and no sudo to install them' }). os-test-ui needs a real engine with data, so don't mock it: $fix. On Linux, $pull"
+  }
+}
 
 # Harness and browser
 $home_ = if ($env:OS_TEST_UI_HOME) { $env:OS_TEST_UI_HOME } else { Join-Path ([Environment]::GetFolderPath('LocalApplicationData')) 'os-test-ui' }
@@ -100,12 +127,11 @@ else {
 }
 
 $netTcp = Get-Command Get-NetTCPConnection -ErrorAction SilentlyContinue
-$listeners = if (-not $netTcp) { [System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() }
 foreach ($port in 3310, 3311, 3299, 3298) {
   if ($netTcp) {
     $l = Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue | Select-Object -First 1
     if ($l) { Report WARN "port $port" "in use by PID $($l.OwningProcess); the run will pick other ports" }
-  } elseif (@($listeners | Where-Object Port -eq $port).Count) { Report WARN "port $port" 'in use; the run will pick other ports' }
+  } elseif (Listening $port) { Report WARN "port $port" 'in use; the run will pick other ports' }
 }
 
 Report INFO 'playwright MCP' 'cannot be checked from a shell; the agent confirms it sees user-playwright or plugin-playwright-playwright (SETUP.md: Cursor)'
