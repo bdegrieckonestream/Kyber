@@ -2,7 +2,7 @@
 name: xpf-cloud-pull
 description: "Pointer to xperiflow's own xpf-cloud-pull skill, which copies a cloud Xperiflow environment (framework, DataSources and project DBs and their containers) to local SQL Server and storage with python -m environment.cloud_sync.pull_from_cloud. Use when someone wants a cloud project on their machine (pull an env or project down, import bacpacs from cloud, reproduce a cloud project locally, os-bug-repro's project tier), wants to check or set up its prerequisites, or hits its errors (sqlpackage NullReferenceException, azcopy 403 or 401, HYT00 after import, .env.cloud.<env> missing keys). It checks the machine first, writes .env.cloud.<env> with every CLOUD_* value for the ticket's environment, discovered admin-free, with the SQL login from a Cursor secret pair or Key Vault, refusing anything not shown to be QA (and deletes it after), follows the xperiflow checkout's skill, and runs the pull in one command, copying storage with the environment's SAS when one resolves. On Linux Kyber imports over SQL authentication."
 metadata:
-  kyber-version: "13"
+  kyber-version: "14"
   origin: kyber
 ---
 
@@ -35,8 +35,10 @@ The pull is code in the xperiflow repo (`environment/cloud_sync/`, a click CLI),
 6. **Run the pull with Kyber's entry point**, in place of the `python -m environment.cloud_sync.pull_from_cloud` command in xperiflow's skill, with the pull's Python (the checkout's conda env). It finds the `pyxperiflow` env itself (the active one, else `conda env list`); pass `-Python` for another interpreter:
 
    ```powershell
-   & <this skill>\scripts\cloud_pull.ps1 -Xperiflow <xperiflow> -SourceEnv <env> -ProjectIds <id>[,<id>] [pull flags]
+   & <this skill>\scripts\cloud_pull.ps1 -Xperiflow <xperiflow> -SourceEnv <env> -Projects <id or name>[,<id or name>] [pull flags]
    ```
+
+   **Several projects, one stack.** `-Projects` (also `-ProjectIds`) takes any number of projects from one environment, by ID or by `Project.Name`. They go into one stack in one run, with one bootstrap and one engine check that lists them all. With Kyber's import, a project the stack already holds from this environment is not imported again, and when every requested one is there only the engine check runs. How the plan, the stack record and the pull's kept projects work: [README.md](README.md#several-projects-one-stack).
 
    When the environment's storage SAS resolves (`CLOUD_STORAGE_SAS_<ENV>`, else `kvaisqa2` `CLOUD-STORAGE-SAS-<ENV>`), it runs the pull with `--skip-container-copy`, then copies every container the pulled SystemInfo rows name, from the cloud account into its local container (the local site hash) in `.env`'s storage account, with that SAS. With no SAS it runs the pull unchanged, and the pull copies storage itself. Pull flags (`--skip-datasources`, `--skip-import`, `--force-export`, `--dry-run`, `--verbose`, and the rest) pass through; with `--skip-container-copy` or `--copy-via-caller-vm`, Kyber copies nothing. When the copy fails after the databases are in, fix it and rerun with `--skip-import`. On Linux and on a Windows cloud agent it first runs `scripts/linux_import.py` (below), then the pull with `--skip-import`. When the process environment sets a local target (`*_DATABASE_RESOURCE`, `*_DATABASE_SCHEMA`, `AZURE_STORAGE_CONNECTION_STRING`, `SITE_NAME`) to something other than `.env`, the pull gets `.env`'s value, with a WARN. It prints its mode first, never prints a SAS or account key, and exits 1 with the failed step. Use `--verbose`, not `-v`, which PowerShell takes for itself.
 7. **If that file is missing,** say so and point the user to the how-to above. Don't reconstruct the steps from memory. When a step fails, check the how-to's Pitfalls and `<xperiflow>/docs/worklog/2026-10-22-restore-db-skill/pitfalls.md` before diagnosing from scratch.

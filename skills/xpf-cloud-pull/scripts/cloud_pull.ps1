@@ -31,7 +31,16 @@
   container.env and .env, the checkout's .venv (the default -Python), and SQL Server 2025 plus Azurite from xperiflow's
   docker/mounted-app stack. Without .env.cloud.<env> it runs cloud_pull_secrets.ps1 write and removes the file at the
   end. After the copy, linux_bootstrap.py engine builds and starts the engine and checks it lists the pulled projects.
+  Several projects from one environment go into one stack: -ProjectIds (alias -Projects) takes IDs and project names,
+  comma-separated or as a list, and pull_plan.py resolves each name to its ID in the cloud framework. With Kyber's
+  import it skips a project the stack already holds from this environment (kyber-stack.json in the pull's work folder,
+  checked against the local DBs): when every requested project is there, nothing is imported or pulled and only the
+  engine check runs. Otherwise only the new projects' FOR_<id> DBs and the shared DBs are imported, the pull keeps
+  every project the stack holds (its subset-cleanup deletes any framework project not in --project-ids), only the new
+  projects' containers are copied, and the engine check lists every kept project.
 
+.EXAMPLE
+  & <skill>\scripts\cloud_pull.ps1 -Xperiflow /agent/repos/xperiflow -SourceEnv aistage-ais1 -Projects 13,PD_SAGE_FOR_proj_20261214_pb2t
 .EXAMPLE
   & <skill>\scripts\cloud_pull.ps1 -Xperiflow C:\src\xperiflow -SourceEnv aistage-ais1 -ProjectIds 12,15
 .EXAMPLE
@@ -41,7 +50,7 @@
 param(
   [Parameter(Mandatory)][string]$Xperiflow,
   [Parameter(Mandatory)][string]$SourceEnv,
-  [Parameter(Mandatory)][string[]]$ProjectIds,
+  [Parameter(Mandatory)][Alias('Projects')][string[]]$ProjectIds,
   [string]$Python,
   [string]$Map = (Join-Path $PSScriptRoot '../environments.json'),
   [ValidateSet('auto', 'windows', 'linux')][string]$Platform = 'auto',
@@ -64,6 +73,10 @@ function Finish([int]$Code) {
 }
 function Stop([string]$What, [string]$Detail) { Report FAIL $What $Detail; Finish 1 }
 function Complete {
+  if ($kyberImport -and -not $dry) {
+    & $Python (Join-Path $PSScriptRoot 'pull_plan.py') record --xperiflow $Xperiflow --source-env $SourceEnv --projects $ids
+    if ($LASTEXITCODE -ne 0) { Report WARN 'stack' 'could not write the stack record (above); the next pull imports these projects again' }
+  }
   if ($bootstrap -and -not $dry) {
     & $bootPython (Join-Path $PSScriptRoot 'linux_bootstrap.py') engine --xperiflow $Xperiflow --project-ids $ids
     if ($LASTEXITCODE -ne 0) { Finish 1 }
@@ -86,7 +99,10 @@ $onWindows = $env:OS -eq 'Windows_NT'
 $cloudAgent = Test-CursorCloudAgent
 # Off Windows, and on any cloud agent (xperiflow's Windows import adds a SQL firewall rule), Kyber imports over SQL authentication.
 $kyberImport = if ($Platform -eq 'auto') { -not $onWindows -or $cloudAgent } else { $Platform -eq 'linux' }
-$ids = (@($ProjectIds) -join ',') -replace '\s', ''
+$refs = @($ProjectIds | ForEach-Object { "$_" -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Unique)
+$ids = $refs -join ','
+$newIds = $ids
+$importIds = $ids
 $passed = @($PullArgs | Where-Object { $_ })
 $dry = $passed -contains '--dry-run'
 $bootstrap = $kyberImport -and -not $onWindows -and -not $NoBootstrap
@@ -111,6 +127,22 @@ if (-not $Python) {
   $Python = Find-PyxperiflowPython
   if ($Python) { Report OK 'python' "$Python (the pyxperiflow conda env)" }
   else { $Python = 'python'; Report WARN 'python' 'no pyxperiflow conda env found (CONDA_PREFIX, conda env list); using python on PATH. Pass -Python with the env''s interpreter if the pull fails to import' }
+}
+
+if ($kyberImport -or @($refs | Where-Object { $_ -notmatch '^\d+$' }).Count) {
+  $planArgs = @('plan', '--xperiflow', $Xperiflow, '--source-env', $SourceEnv, '--projects', ($refs -join ','))
+  if ($kyberImport) { $planArgs += '--local' }
+  if ($passed -contains '--force-export') { $planArgs += '--force' }
+  if ($passed -contains '--skip-import') { $planArgs += '--resume' }
+  Push-Location $Xperiflow
+  try { $planned = @(& $Python (Join-Path $PSScriptRoot 'pull_plan.py') @planArgs 2>&1 | ForEach-Object { "$_" }); $code = $LASTEXITCODE } finally { Pop-Location }
+  if ($code -ne 0) { $planned | ForEach-Object { Write-Output $_ }; Finish 1 }
+  $planned | Select-Object -SkipLast 1 | ForEach-Object { Write-Output $_ }
+  try { $projectPlan = ($planned | Select-Object -Last 1) | ConvertFrom-Json } catch { Stop 'projects' "pull_plan.py printed no plan: $(($planned | Select-Object -Last 1))" }
+  $ids = @($projectPlan.keep) -join ','
+  $newIds = @($projectPlan.new) -join ','
+  $importIds = @($projectPlan.import) -join ','
+  if (-not $projectPlan.pull) { Complete }
 }
 
 $own = @($passed | Where-Object { $_ -in '--skip-container-copy', '--copy-via-caller-vm' })
@@ -164,7 +196,7 @@ elseif ($kyberCopies) { $pullCmd += '--skip-container-copy'; Report OK 'mode' "p
 else { Report OK 'mode' "no storage SAS for $SourceEnv ($(Get-CloudStorageSasVar $SourceEnv) or kvaisqa2 $(Get-CloudStorageSasSecretName $SourceEnv)); the pull copies storage itself" }
 
 if ($kyberImports) {
-  $importArgs = @('--xperiflow', $Xperiflow, '--source-env', $SourceEnv, '--project-ids', $ids, '--sqlpackage', $found)
+  $importArgs = @('--xperiflow', $Xperiflow, '--source-env', $SourceEnv, '--project-ids', $importIds, '--sqlpackage', $found)
   for ($i = 0; $i -lt $passed.Count; $i++) {
     if ($passed[$i] -in '--skip-shared-dbs', '--skip-datasources', '--force-export', '--dry-run') { $importArgs += $passed[$i] }
     elseif ($passed[$i] -eq '--import-parallelism' -and $i + 1 -lt $passed.Count) { $importArgs += '--import-parallelism', $passed[$i + 1] }
@@ -196,7 +228,7 @@ if ($kyberImport) {
 if (-not $kyberCopies) { Complete }
 if ($dry) { Report OK 'copy' "dry run: after a real pull, the containers its SystemInfo rows name are copied with the SAS from $($sasInfo.Source)"; Complete }
 
-$listed = & $Python (Join-Path $PSScriptRoot 'pull_containers.py') --xperiflow $Xperiflow --source-env $SourceEnv --project-ids $ids 2>&1
+$listed = & $Python (Join-Path $PSScriptRoot 'pull_containers.py') --xperiflow $Xperiflow --source-env $SourceEnv "--project-ids=$newIds" 2>&1
 $text = @($listed | ForEach-Object { "$_" })
 if ($LASTEXITCODE -ne 0) { Stop 'containers' "can't list the pulled containers: $(($text | Select-Object -Last 1)). Fix it, then rerun with --skip-import" }
 try { $found = ($text | Select-Object -Last 1) | ConvertFrom-Json } catch { Stop 'containers' "pull_containers.py printed no container list: $(($text | Select-Object -Last 1))" }

@@ -20,6 +20,10 @@ _Avoid_: Task, stage
 One pass of a **Playbook** on a single task, from routing to **Proof**.
 _Avoid_: Session, execution, job
 
+**Batch**:
+Several tickets from one prompt, run as one **Run** per ticket that share their setup and end in one triage report.
+_Avoid_: Bulk run, multi-run
+
 **Run record**:
 The timed account of one **Run**: each **Step**'s start, end and attempts, each **Checkpoint**'s outcome, and the skills used. Its summary becomes the **Usage record**.
 _Avoid_: Run log, trace, transcript
