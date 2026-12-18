@@ -712,7 +712,7 @@ def load_sync_config(source_env, repo_root):
     if os.environ.get("STUB_CONFIG_FAIL"):
         raise RuntimeError(os.environ["STUB_CONFIG_FAIL"])
     local.datasources_database_schema = "XperiflowDataSources"
-    cloud = SimpleNamespace(site_name=os.environ["STUB_CLOUD_SITE"], framework_database_schema="sqldb-ds-AIS1-framework", datasources_database_schema="sqldb-ds-AIS1-datasources")
+    cloud = SimpleNamespace(site_name=os.environ["STUB_CLOUD_SITE"], framework_database_schema="sqldb-ds-AIS1-framework", datasources_database_schema="sqldb-ds-AIS1-datasources", sql_server="sql-ds-aistage-ais1.database.windows.net", sql_user="cu", sql_password="cloud-pw-never-shown")
     return SimpleNamespace(local=local, cloud=cloud)
 """
 STUB_STORAGE = """import hashlib, json, os
@@ -1065,3 +1065,124 @@ def test_the_qa_gate_applies_before_the_pull(tmp_path, map_file, pull_env):
     (repo / ".env.cloud.prodenv-ais1").write_text("x=1\n")
     result = run(PULL, "-Xperiflow", str(repo), "-SourceEnv", "prodenv-ais1", "-ProjectIds", "12", "-Python", sys.executable, "-Map", str(map_file), "-Platform", "windows", env=pull_env)
     assert result.returncode == 1 and "marked kind: prod" in result.stdout and not pull_calls(tmp_path)
+
+
+# cloud_pull.ps1 with several projects: names, one stack per environment, projects already in it skipped
+
+STUB_ODBC = """import json, os
+class Error(Exception):
+    pass
+class _Cursor:
+    def __init__(self, conn_str):
+        self.db = conn_str.split("DATABASE=")[1].split(";")[0]
+        self.rows = []
+    def execute(self, sql, *params):
+        state = json.loads(os.environ["STUB_ODBC"])
+        if "sys.databases" in sql:
+            self.rows = [(d,) for d in state["databases"]]
+        elif "WHERE Name" in sql:
+            self.rows = [(i,) for i in state["cloud"].get(params[0], [])]
+        else:
+            self.rows = [(i,) for i in state["projects"]]
+        return self
+    def fetchall(self):
+        return self.rows
+class _Conn:
+    def __init__(self, conn_str):
+        self.conn_str = conn_str
+    def cursor(self):
+        return _Cursor(self.conn_str)
+    def __enter__(self):
+        return self
+    def __exit__(self, *exc):
+        return False  # pragma: allowlist secret
+def connect(conn_str, **kwargs):
+    return _Conn(conn_str)
+"""
+
+
+def stacked_checkout(tmp_path: Path, env: dict[str, str], held: list[int], source_env: str = "aistage-ais1", cloud: dict | None = None) -> Path:
+    repo = pull_checkout(tmp_path)
+    (repo / "pyodbc.py").write_text(STUB_ODBC)
+    record = repo / "environment" / "cloud_sync" / "work" / "kyber-stack.json"
+    record.parent.mkdir(parents=True, exist_ok=True)  # pragma: allowlist secret
+    if held:
+        record.write_text(json.dumps({"sourceEnv": source_env, "projectIds": held}))
+    env["STUB_ODBC"] = json.dumps({"databases": ["master", "Xperiflow", *(f"FOR_{i}" for i in held)], "projects": held, "cloud": cloud or {}})
+    return repo
+
+
+def multi_pull(repo: Path, map_file: Path, env: dict[str, str], tool: Path, projects: str, *extra: str):
+    env = {k: v for k, v in env.items() if k.upper() != "OS"}
+    return run(PULL, "-Xperiflow", str(repo), "-SourceEnv", "aistage-ais1", "-Projects", projects, "-Python", sys.executable, "-Map", str(map_file), "-Platform", "linux", "-SqlPackage", str(tool), "-NoBootstrap", *extra, env=env)
+
+
+def test_linux_pulls_several_projects_into_one_stack_in_one_pull(tmp_path, map_file, pull_env, sqlpackage):
+    pull_env[SAS_STAGE] = SAS
+    repo = stacked_checkout(tmp_path, pull_env, [])
+    result = multi_pull(repo, map_file, pull_env, sqlpackage, "12,14", "--dry-run")
+    assert result.returncode == 0, result.stdout
+    plans = [l.split("acquire ")[1].split(".bacpac")[0] for l in result.stdout.splitlines() if l.startswith("OK    plan")]
+    assert plans == ["sqldb-ds-AIS1-framework", "sqldb-ds-AIS1-datasources", "FOR_12", "FOR_14"]
+    [args] = pull_calls(tmp_path)
+    assert args[:4] == ["--source-env", "aistage-ais1", "--project-ids", "12,14"]
+
+
+def test_linux_with_every_project_already_in_the_stack_imports_and_pulls_nothing(tmp_path, map_file, pull_env, sqlpackage):
+    pull_env[SAS_STAGE] = SAS
+    repo = stacked_checkout(tmp_path, pull_env, [12, 14])
+    result = multi_pull(repo, map_file, pull_env, sqlpackage, "14,12")
+    assert result.returncode == 0, result.stdout
+    assert "already in the local stack from aistage-ais1: [14, 12]" in result.stdout and "nothing to import or pull" in result.stdout
+    assert not pull_calls(tmp_path) and not (tmp_path / "azcopy.log").exists() and "OK    import" not in result.stdout
+    record = json.loads((repo / "environment" / "cloud_sync" / "work" / "kyber-stack.json").read_text())
+    assert record["sourceEnv"] == "aistage-ais1" and record["projectIds"] == [14, 12]
+
+
+def test_linux_adds_a_project_beside_the_stack_s_and_the_pull_keeps_them_all(tmp_path, map_file, pull_env, sqlpackage):
+    pull_env[SAS_STAGE] = SAS
+    repo = stacked_checkout(tmp_path, pull_env, [12])
+    (repo / "container.env").write_text("FRAMEWORK_DATABASE_RESOURCE='sql-server,1433'\n")
+    result = multi_pull(repo, map_file, pull_env, sqlpackage, "14", "--dry-run")
+    assert result.returncode == 0, result.stdout
+    plans = [l.split("acquire ")[1].split(".bacpac")[0] for l in result.stdout.splitlines() if l.startswith("OK    plan")]
+    assert plans == ["sqldb-ds-AIS1-framework", "sqldb-ds-AIS1-datasources", "FOR_14"]
+    [args] = pull_calls(tmp_path)
+    assert args[:4] == ["--source-env", "aistage-ais1", "--project-ids", "14,12"]
+    assert "would point projects [14, 12] at sql-server,1433" in result.stdout
+
+
+def test_a_stack_from_another_environment_is_replaced(tmp_path, map_file, pull_env, sqlpackage):
+    pull_env[SAS_STAGE] = SAS
+    repo = stacked_checkout(tmp_path, pull_env, [12], source_env="aisqa2-ais2")
+    result = multi_pull(repo, map_file, pull_env, sqlpackage, "12", "--dry-run")
+    assert result.returncode == 0, result.stdout
+    assert "holds aisqa2-ais2's framework and projects [12]" in result.stdout
+    assert [l for l in result.stdout.splitlines() if "acquire FOR_12" in l]
+
+
+def test_project_names_resolve_to_ids_before_the_pull(tmp_path, map_file, pull_env):
+    pull_env[SAS_STAGE] = SAS
+    repo = stacked_checkout(tmp_path, pull_env, [], cloud={"PD_SAGE_FOR_proj_20261214_pb2t": [12]})
+    result = run(PULL, "-Xperiflow", str(repo), "-SourceEnv", "aistage-ais1", "-Projects", "PD_SAGE_FOR_proj_20261214_pb2t", "-Python", sys.executable, "-Map", str(map_file), "-Platform", "windows", "--skip-import", env=pull_env)
+    assert result.returncode == 0, result.stdout
+    assert "PD_SAGE_FOR_proj_20261214_pb2t -> 12" in result.stdout
+    assert pull_calls(tmp_path)[0][:4] == ["--source-env", "aistage-ais1", "--project-ids", "12"]
+    assert not (repo / "environment" / "cloud_sync" / "work" / "kyber-stack.json").exists()
+
+
+def test_an_unknown_project_name_stops_before_the_pull(tmp_path, map_file, pull_env, sqlpackage):
+    pull_env[SAS_STAGE] = SAS
+    repo = stacked_checkout(tmp_path, pull_env, [])
+    result = multi_pull(repo, map_file, pull_env, sqlpackage, "12,Nope")
+    assert result.returncode == 1 and lines(result, "FAIL", "projects") and "no project named 'Nope'" in result.stdout
+    assert not pull_calls(tmp_path)
+
+
+def test_a_finished_linux_pull_records_the_stack(tmp_path, map_file, pull_env, sqlpackage):
+    pull_env[SAS_STAGE] = SAS
+    repo = pull_checkout(tmp_path)
+    result = linux_pull(repo, map_file, pull_env, sqlpackage, "--skip-import")
+    assert result.returncode == 0, result.stdout
+    record = json.loads((repo / "environment" / "cloud_sync" / "work" / "kyber-stack.json").read_text())
+    assert record["sourceEnv"] == "aistage-ais1" and record["projectIds"] == [12]

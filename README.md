@@ -64,7 +64,7 @@ Kyber's own playbooks live in `skills/kyber/playbooks/`, and the router picks th
 
 | Playbook | For | Runs on |
 | --- | --- | --- |
-| `fix-bug` | A bug ticket, an error, a regression | poteto-mode Bug fix and Matt's `diagnosing-bugs`; a regression test only when it's cheap |
+| `fix-bug` | A bug ticket, an error, a regression, or several tickets in one prompt | poteto-mode Bug fix and Matt's `diagnosing-bugs`; a regression test by default, and a batch of tickets shares one setup per environment and ends in one triage table |
 | `small-feature` | A small feature or one ticket, one repo, one PR | poteto-mode Feature, and `tdd` with the RED review gate (one failing acceptance test per criterion, reviewed, then frozen) |
 | `review-code` | Reviewing a PR or branch the run didn't write | `code-review`; posts one non-blocking review only after a checkpoint |
 | `open-pr` | Opening the PR at the end of any playbook | poteto-mode Opening a PR and `pr`; a draft when `pr.draft` is on |
