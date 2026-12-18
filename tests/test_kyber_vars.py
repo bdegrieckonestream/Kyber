@@ -95,10 +95,19 @@ def test_sourcing_the_sh_file_sets_the_prompt_values_over_the_environment(tmp_pa
 
 @pytest.mark.skipif(shutil.which("pwsh") is None, reason="needs pwsh")
 def test_dot_sourcing_the_ps1_file_sets_the_prompt_values(tmp_path, capsys):
-    run(tmp_path, PROMPT, "--format", "ps1", capsys=capsys)
-    script = f". '{tmp_path / 'run.env'}'; Write-Output \"$env:AZURE_CLIENT_SECRET|$env:XPF_PACKAGE_PAT\""
+    task = tmp_path / "prompt.txt"
+    task.write_text(PROMPT, encoding="utf-8")
+    assert kv.main(["--task-file", str(task), "--out", str(tmp_path / "run.ps1"), "--format", "ps1"], environ={}) == 0
+    script = f". '{tmp_path / 'run.ps1'}'; Write-Output \"$env:AZURE_CLIENT_SECRET|$env:XPF_PACKAGE_PAT\""
     result = subprocess.run(["pwsh", "-NoProfile", "-Command", script], capture_output=True, text=True, check=True)  # pragma: allowlist secret
     assert result.stdout.strip() == f"{SECRET} with space|abc'd"
+
+
+def test_ps1_output_must_end_in_ps1(tmp_path, capsys):
+    code, _ = run(tmp_path, PROMPT, "--format", "ps1")
+    assert code == 2
+    assert "needs an --out ending in .ps1" in capsys.readouterr().err
+    assert not (tmp_path / "run.env").exists()
 
 
 def test_no_prompt_variables_still_writes_a_loadable_file(tmp_path, capsys):

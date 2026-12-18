@@ -13,7 +13,8 @@ ones. Names inside a URL's query string are not variables. PATH, HOME and the
 like, and the LD_/DYLD_ loader variables, are ignored.
 
 --out is written with only the prompt's variables, readable by this user only,
-as `export NAME='value'` lines (sh) or `$env:NAME = 'value'` lines (ps1).
+as `export NAME='value'` lines (sh) or `$env:NAME = 'value'` lines (ps1, whose
+FILE must end in .ps1 for PowerShell to dot-source it).
 Load it in the shell that runs a step's commands (`. FILE`) and delete it when
 the run ends. Variables that come from the environment are already set there.
 
@@ -99,6 +100,9 @@ def main(argv: list[str] | None = None, environ: dict[str, str] | None = None) -
     parser.add_argument("--name", action="append", default=[], help="a variable the run reads; repeatable")
     args = parser.parse_args(argv)
     environ = dict(os.environ) if environ is None else environ
+    if args.format == "ps1" and args.out.suffix.lower() != ".ps1":
+        print(f"FAIL --format ps1 needs an --out ending in .ps1; PowerShell won't dot-source {args.out.name}", file=sys.stderr)
+        return 2
 
     try:
         text = sys.stdin.read() if args.task_file == "-" else Path(args.task_file).read_text(encoding="utf-8")
