@@ -304,6 +304,19 @@ def test_write_signs_in_the_service_principal_and_remove_signs_it_out(tmp_path, 
     assert "login --service-principal --username sp-id" in log and "logout --username sp-id" in log
 
 
+def test_a_stale_service_principal_secret_names_the_team_secret_and_is_not_retried(tmp_path, map_file, az_env):
+    with_graph(tmp_path, az_env, [], {"kvaisqa2": "ok"})
+    az_env.update(AZURE_CLIENT_ID="sp-id", AZURE_CLIENT_SECRET=SECRET, AZURE_TENANT_ID="tenant", STUB_AZ_USER="",
+                  STUB_AZ_LOGIN="ERROR: AADSTS7000215: Invalid client secret provided. Trace ID: x")
+    repo = checkout(tmp_path, None)
+    result = secrets("write", repo, map_file, "aisqa2-ais2", az_env)
+    assert result.returncode == 1, result.stdout
+    assert "AZURE_CLIENT_SECRET is stale" in result.stdout and "AADSTS7000215 (invalid client secret)" in result.stdout
+    assert "Update the team AZURE_CLIENT_SECRET" in result.stdout and SECRET not in result.stdout
+    assert az_log(tmp_path).count("login --service-principal") == 1
+    assert not (repo / ".env.cloud.aisqa2-ais2").exists()
+
+
 # Precedence and the another-environment guard
 
 

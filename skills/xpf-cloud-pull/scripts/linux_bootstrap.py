@@ -6,13 +6,19 @@ Does by hand-free what the first Linux proof did by hand (2026-12-17), each step
            or the xperiflow image is missing (UV_PUBLISH_TOKEN, else AZURE_DEV_OPS_PAT, else the team's
            XPF_PACKAGE_PAT), as one FAIL naming the secrets to add. Runs launched from Teams get only team and
            environment secrets, never personal ones. SITE_NAME is only the local site's name: without the secret it
-           comes from container.env.example's template with this machine's user name.
+           comes from container.env.example's template with this machine's user name. When AZURE_CLIENT_ID,
+           AZURE_TENANT_ID and AZURE_CLIENT_SECRET are all set, one client-credentials token request proves the
+           service principal signs in; Entra ID refusing the secret (AADSTS7000215, 7000222) is a FAIL that names the
+           stale team secret, never retried.
   prepare  secrets, then the tools (ODBC Driver 18, sqlcmd, az, pwsh, unzip; sqlpackage in ~/sqlpackage; azcopy;
-           uv), Docker and its daemon, xperiflow's container.env (from container.env.example and the secrets, with
+           uv), Docker and its daemon (with net.bridge.bridge-nf-call-iptables=0, so containers on the stack's appnet
+           bridge reach SQL Server), xperiflow's container.env (from container.env.example and the secrets, with
            Azurite as local storage) and a host-side .env from it (localhost,14330 and 127.0.0.1), the checkout's
            .venv (uv, like docker/app/Dockerfile), then SQL Server 2025 and Azurite from docker/mounted-app plus
            compose.azurite.yml. A running engine is stopped first, because the import drops the DBs it holds open.
-  engine   after the pull: builds the xperiflow image when missing, starts fastapi, dash and the proxy, and checks
+  engine   after the pull: builds the xperiflow image when missing, starts fastapi, dash and the proxy, and when
+           fastapi can't open port 443 outside (its embedding calls retry forever) adds the iptables-legacy rules that
+           forward the appnet bridge (br-+) and restarts fastapi. The engine is up only when the proxy answers and
            that GET http://localhost:11177/tsf/v1/projects lists the pulled projects.  # pragma: allowlist secret
 
 Run it with the system python3 (it needs only the standard library). Installs use sudo (or root) and stop with the
@@ -33,6 +39,8 @@ import string
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.parse
 import urllib.request
 from abc import ABC, abstractmethod
 from pathlib import Path
@@ -55,6 +63,17 @@ SECRET_WHY = {
 }
 SITE_TEMPLATE = "ais-local-{{USERNAME}}.onestreamtest.com-AIS1"
 SECRETS_HOME = "Cursor Settings > Cloud Agents > Secrets"
+SP_KEYS = ("AZURE_CLIENT_ID", "AZURE_TENANT_ID", "AZURE_CLIENT_SECRET")
+TOKEN_URL = "https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token"
+STALE_SECRET = {7000215: "invalid client secret", 7000222: "expired client secret"}
+BRIDGE_NF = "net.bridge.bridge-nf-call-iptables"
+FASTAPI = "xperiflow-fastapi"
+EGRESS_HOST = "openaipublic.blob.core.windows.net"
+# Docker 28+ chains; a host whose FORWARD policy is DROP and accepts only docker0 drops the stack's appnet bridge.
+BRIDGE_RULES = (
+    ("DOCKER-CT", ["-o", "br-+", "-m", "conntrack", "--ctstate", "RELATED,ESTABLISHED", "-j", "ACCEPT"]),
+    ("DOCKER-FORWARD", ["-i", "br-+", "-j", "ACCEPT"]),
+)
 
 
 def report(level: str, what: str, detail: str) -> None:
@@ -62,7 +81,11 @@ def report(level: str, what: str, detail: str) -> None:
 
 
 class StepFailed(RuntimeError):
-    """A step failed; the message is safe to print."""
+    """A step failed; the message is safe to print. `step` names the line it is reported on, else the action."""
+
+    def __init__(self, message: str, step: str | None = None) -> None:
+        super().__init__(message)
+        self.step = step
 
 
 class IShell(ABC):
@@ -82,6 +105,10 @@ class IShell(ABC):
     @abstractmethod
     def get(self, url: str, timeout: int) -> tuple[int, str]:
         """HTTP GET; returns the status (0 when there is no answer) and the body."""
+
+    @abstractmethod
+    def post(self, url: str, form: Mapping[str, str], timeout: int) -> tuple[int, str]:
+        """HTTP POST of a urlencoded form; returns the status (0 when there is no answer) and the body."""
 
 
 class SystemShell(IShell):
@@ -107,6 +134,16 @@ class SystemShell(IShell):
                 return resp.status, resp.read().decode("utf-8", "replace")
         except Exception as ex:  # noqa: BLE001
             return getattr(ex, "code", 0) or 0, str(ex)
+
+    def post(self, url, form, timeout):
+        request = urllib.request.Request(url, data=urllib.parse.urlencode(dict(form)).encode())
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as resp:
+                return resp.status, resp.read().decode("utf-8", "replace")
+        except urllib.error.HTTPError as ex:
+            return ex.code, ex.read().decode("utf-8", "replace")
+        except Exception as ex:  # noqa: BLE001
+            return 0, str(ex)
 
 
 def env_values(text: str) -> dict[str, str]:
@@ -152,6 +189,14 @@ def missing_secrets_message(names: list[str]) -> str:
     return (
         f"missing secret{'s' if len(names) > 1 else ''}: {what}. Add {'each' if len(names) > 1 else 'it'} as a team or environment secret in "
         f"{SECRETS_HOME} (runs launched from Teams get no personal secrets), then start a new agent, which sees only the secrets set before it started"
+    )
+
+
+def stale_secret_message(code: int) -> str:
+    return (
+        f"the cloud-agent (team) secret AZURE_CLIENT_SECRET is stale: Entra ID refused the service principal's token request with "
+        f"AADSTS{code} ({STALE_SECRET[code]}) before anything was pulled. Update the team AZURE_CLIENT_SECRET in {SECRETS_HOME} "
+        f"to the service principal's current client secret value (not its secret ID), then start a new agent. Not retried: the same secret fails the same way"
     )
 
 
@@ -213,6 +258,37 @@ class LinuxBootstrap:
             raise StepFailed(missing_secrets_message(missing))
         token = self.feed_token()
         report("OK", "secrets", f"feed token {'from ' + token[0] if token else 'not needed (the .venv and image are built)'} (values not shown)")
+        self.check_service_principal()
+
+    def check_service_principal(self) -> None:
+        """One client-credentials token request, so a refused secret stops the run before any DB moves; never retried."""
+        unset = [k for k in SP_KEYS if not self._env.get(k, "").strip()]
+        if unset:
+            report("OK", "secrets", f"service principal not checked: {', '.join(unset)} not set (the pull signs in only when a key still needs Azure)")
+            return
+        client, tenant = self._env["AZURE_CLIENT_ID"].strip(), self._env["AZURE_TENANT_ID"].strip()
+        form = {"grant_type": "client_credentials", "client_id": client, "client_secret": self._env["AZURE_CLIENT_SECRET"].strip(), "scope": "https://management.azure.com/.default"}  # pragma: allowlist secret
+        status, body = self._sh.post(TOKEN_URL.format(tenant=urllib.parse.quote(tenant, safe="")), form, timeout=30)
+        if status == 200:
+            report("OK", "secrets", "service principal AZURE_CLIENT_ID gets a token from AZURE_TENANT_ID (token discarded, values not shown)")
+            return
+        if status not in (400, 401):
+            report("WARN", "secrets", f"service principal sign-in not checked: login.microsoftonline.com answered {status or 'nothing'}; the pull's own sign-in will say")
+            return
+        try:
+            answer = json.loads(body)
+        except ValueError:
+            answer = {}
+        codes = [int(c) for c in answer.get("error_codes") or [] if str(c).isdigit()]
+        stale = next((c for c in codes if c in STALE_SECRET), None)
+        if stale:
+            raise StepFailed(stale_secret_message(stale), step="secrets")
+        said = f"AADSTS{codes[0]}" if codes else f"HTTP {status}"
+        raise StepFailed(
+            f"Entra ID refused the service principal's token request ({said}, {answer.get('error') or 'no error name'}) before anything was pulled. "
+            f"Check the team secrets AZURE_CLIENT_ID, AZURE_TENANT_ID and AZURE_CLIENT_SECRET in {SECRETS_HOME}, then start a new agent. Not retried",
+            step="secrets",
+        )
 
     # commands
     def _root(self, what: str = "this step") -> list[str]:
@@ -311,6 +387,52 @@ class LinuxBootstrap:
         self._sh.run(self._root() + ["chmod", "666", "/var/run/docker.sock"])
         self._sh.run(self._root() + ["sh", "-c", "iptables-legacy -P FORWARD ACCEPT 2>/dev/null || true"])  # pragma: allowlist secret
         report("OK", "docker", "daemon started; the socket is open to this user")
+
+    def bridge(self) -> None:
+        """With bridged traffic sent through iptables, the engine on appnet times out logging in to sql-server (HYT00)."""
+        code, out = self._sh.run(["sysctl", "-n", BRIDGE_NF], timeout=30)
+        if code != 0 or out.strip() != "1":
+            report("OK", "bridge", f"{BRIDGE_NF} is {out.strip() if code == 0 else 'not set (br_netfilter not loaded)'}; containers on appnet reach each other")
+            return
+        if self._dry:
+            report("OK", "bridge", f"would set {BRIDGE_NF}=0 so containers on appnet reach SQL Server")
+            return
+        self._must(self._root("sysctl") + ["sysctl", "-w", f"{BRIDGE_NF}=0"], "sysctl", timeout=30)
+        report("OK", "bridge", f"set {BRIDGE_NF}=0 (it was 1, which drops appnet traffic to sql-server: HYT00 login timeout)")
+
+    def _iptables(self) -> str:
+        return "iptables-legacy" if self._sh.which("iptables-legacy") else "iptables"
+
+    def _egress_ok(self) -> bool:
+        probe = f"import socket; socket.create_connection(('{EGRESS_HOST}', 443), timeout=10).close()"
+        return self._sh.run(["docker", "exec", FASTAPI, "python", "-c", probe], timeout=60)[0] == 0
+
+    def _open_bridge_forwarding(self) -> list[str]:
+        """Adds each missing rule (iptables -C first, so a rerun adds nothing); returns the rules it added."""
+        ipt, root, added = self._iptables(), self._root("the bridge forwarding rules"), []
+        for chain, rule in BRIDGE_RULES:
+            if self._sh.run(root + [ipt, "-n", "-L", chain], timeout=30)[0] != 0:
+                chain = "FORWARD"
+            if self._sh.run(root + [ipt, "-C", chain, *rule], timeout=30)[0] == 0:
+                continue
+            self._must(root + [ipt, "-I", chain, *rule], f"{ipt} -I {chain}", timeout=30)
+            added.append(f"{ipt} -I {chain} {' '.join(rule)}")
+        return added
+
+    def egress(self) -> None:
+        """fastapi's embedding calls retry forever when the host drops forwarded appnet traffic, so check it before health."""
+        if self._egress_ok():
+            report("OK", "egress", f"{FASTAPI} reaches {EGRESS_HOST}:443")
+            return
+        added = self._open_bridge_forwarding()
+        if not self._egress_ok():
+            report("WARN", "egress", f"{FASTAPI} still can't reach {EGRESS_HOST}:443{' after ' + '; '.join(added) if added else ' (the bridge forwarding rules are in place)'}; the egress policy may block it, and its embedding calls retry until they time out")
+            return
+        if not added:
+            report("OK", "egress", f"{FASTAPI} reaches {EGRESS_HOST}:443 on the second try")
+            return
+        self._must(["docker", "restart", FASTAPI], f"docker restart {FASTAPI}", timeout=300)
+        report("OK", "egress", f"{FASTAPI} reaches {EGRESS_HOST}:443 after {'; '.join(added)}; restarted {FASTAPI}")
 
     def _image_ready(self) -> bool:
         return bool(self._sh.which("docker")) and self._sh.run(["docker", "image", "inspect", IMAGE], timeout=30)[0] == 0
@@ -443,6 +565,7 @@ class LinuxBootstrap:
         self.check_secrets()
         self.tools()
         self.docker()
+        self.bridge()
         self.env_files()
         self.venv()
         self.sql()
@@ -460,23 +583,29 @@ class LinuxBootstrap:
             self._must(["docker", "build", "-t", IMAGE, "-f", "docker/app/Dockerfile", "--secret", "id=uv_publish_token,env=UV_PUBLISH_TOKEN", "."], "xperiflow image build", cwd=self._xpf, env={"UV_PUBLISH_TOKEN": token[1]}, timeout=3600)
             report("OK", "engine image", f"built {IMAGE} in {time.monotonic() - started:.0f}s")
         self._must(self._compose("up", "-d", "fastapi", "dash", "proxy"), "docker compose up fastapi dash proxy", cwd=self._xpf, timeout=1800)
-        self._wait_healthy("xperiflow-fastapi", 600)
-        status, body = 0, ""
-        for _ in range(12):
-            status, body = self._sh.get(f"{ENGINE_URL}/tsf/v1/projects", timeout=180)
-            if status == 200:
-                break
-            self._sh.sleep(10)
-        if status != 200:
-            raise StepFailed(f"{ENGINE_URL}/tsf/v1/projects answered {status or 'nothing'}: {body[:300]}")
-        try:
-            listed = {int(r["ID"]) for r in json.loads(body)["data"]["datatable"]["data"]}
-        except (ValueError, KeyError, TypeError):
-            raise StepFailed(f"{ENGINE_URL}/tsf/v1/projects returned no project table: {body[:300]}") from None
-        absent = [pid for pid in project_ids if pid not in listed]
-        if absent:
-            raise StepFailed(f"{ENGINE_URL}/tsf/v1/projects does not list {absent} (lists {sorted(listed)})")
+        self.egress()
+        self._wait_engine(project_ids, 900)
         report("OK", "engine", f"{ENGINE_URL}/tsf/v1/projects lists {project_ids}; stop it with docker compose -f {COMPOSE} down")
+
+    def _wait_engine(self, project_ids: list[int], seconds: int) -> None:
+        """Up means the proxy answers and lists the pulled projects: a healthy fastapi container can still be stuck retrying."""
+        url, why = f"{ENGINE_URL}/tsf/v1/projects", ""
+        for _ in range(max(1, seconds // 10)):
+            status, body = self._sh.get(url, timeout=60)
+            if status != 200:
+                why = f"answered {status or 'nothing'}: {body[:300]}"
+            else:
+                try:
+                    listed = {int(r["ID"]) for r in json.loads(body)["data"]["datatable"]["data"]}
+                except (ValueError, KeyError, TypeError):
+                    raise StepFailed(f"{url} returned no project table: {body[:300]}") from None
+                absent = [pid for pid in project_ids if pid not in listed]
+                if not absent:
+                    return
+                why = f"does not list {absent} (lists {sorted(listed)})"
+            self._sh.sleep(10)
+        health = self._sh.run(["docker", "inspect", "-f", "{{.State.Health.Status}}", FASTAPI], timeout=30)[1].strip()
+        raise StepFailed(f"{url} {why} after {seconds}s ({FASTAPI} health: {health or 'unknown'}); see docker logs {FASTAPI}")
 
 
 def parse(argv: list[str]) -> argparse.Namespace:
@@ -499,7 +628,7 @@ def main(argv: list[str] | None = None, shell: IShell | None = None, env: Mappin
         else:
             boot.engine([int(p) for p in args.project_ids.split(",") if p.strip()])
     except StepFailed as ex:
-        report("FAIL", "secrets" if str(ex).startswith("missing secret") else args.action, str(ex))
+        report("FAIL", ex.step or ("secrets" if str(ex).startswith("missing secret") else args.action), str(ex))
         return 1
     return 0
 
