@@ -2,6 +2,15 @@
 
 One section per plugin release, one line per item bump. Plugin versions follow SemVer: major for a router or `config/schema.json` `schemaVersion` change, minor for a new or changed playbook or a new skill, patch for small skill fixes.
 
+## 0.20.3
+
+The `@onestack` npm feed credential no longer depends on a personal secret. A run launched from the Cursor Teams integration is a service-account run, so it gets only team and environment secrets: on 2026-12-17 such a run in the Forecast React environment had no `AZURE_DEV_OPS_PAT` (Ben's is personal), while the team `XPF_PACKAGE_PAT` was set and reads the feed.
+
+- skill `os-test-ui` v5 → v6: new `scripts/write_npmrc.ps1` (Windows PowerShell 5.1 or pwsh 7) and `scripts/write_npmrc.sh` (bash, for a Linux VM without pwsh) write a Synapse `.npmrc` for the `@onestack` feed from `AZURE_DEV_OPS_PAT`, else `XPF_PACKAGE_PAT`, name the variable they used (never its value), leave an existing file alone unless forced, and print one FAIL line saying which secret to add when neither is set. `check_setup.ps1`'s missing-`.npmrc` FAIL now names the PAT that is set and the command to write it, or says neither is and to add one as a team or environment secret. SETUP.md and step 3 say how a cloud agent writes it. Description still accurate.
+- skill `synapse-live-env` v3 → v4: SKILL.md's install step names both PATs and os-test-ui's writer, and says Teams-launched runs get no personal secrets. Description still accurate.
+- `scripts/environments/forecast-react/setup-windows.ps1`: the install's temporary `.npmrc` and the start's `.npmrc` come from os-test-ui's `write_npmrc.ps1`, so both phases use the same fallback; `start` WARNs with its line when neither PAT is set. The `pyxperiflow` step needs only `PrivatePipIndex`, which carries its own PAT (it used to require `AZURE_DEV_OPS_PAT` too). `check` adds an `npm feed credential` line.
+- Tests: `tests/test_write_npmrc.py` runs both writers: `AZURE_DEV_OPS_PAT` first, the `XPF_PACKAGE_PAT` fallback, the FAIL line with neither (no file written), an existing file kept, and the value never printed.
+
 ## 0.20.2
 
 Windows cloud agents, without breaking Linux. The Forecast React environment moved to a Windows VM, and running the cloud-pull preflight, synapse-live-env and os-test-ui there on 2026-12-17 turned up path and tool assumptions that are wrong on any platform. Every fix is platform-neutral; Linux behavior is unchanged except where noted. Also adds that environment's Windows setup script. Proved end to end on 2026-12-17 from that Windows cloud VM (egress 3.41.214.92 and .93, inside the allowlisted 3.41.214.64/26) with the service principal and `kvaisqa2` only: aistage-ais1 project 13 (`PD_SAGE_FOR_proj_20261214_pb2t`) pulled with `--force-export` in 2 min 34 s through Kyber's SQL-authentication import (framework 33.4 MB in 67 s, datasources and `FOR_13` in 28 s each), then the pull with `--skip-import` and the SAS copy of 5 containers (1,775 blobs, as on Linux). The first try on SQL Server 2022 failed: `FOR_13`'s `TargetEmbeddings` has a `VECTOR` column, which needs SQL Server 2025.

@@ -44,7 +44,7 @@ Use the **merge-base**, not the tip of `dev`: it is the code the PR's diff is ag
 npm ci --userconfig "$main\.npmrc" --no-audit --no-fund    # in each worktree
 ```
 
-`E401` or a 404 on `@onestack/*` means the feed credential expired: stop and ask the user to run `npm run npmauth` in the main checkout (or renew the PAT). Do not work around it.
+With no `$main\.npmrc` on a cloud agent, write it first with `& $skill\scripts\write_npmrc.ps1 -Path "$main\.npmrc"` (from `AZURE_DEV_OPS_PAT`, else `XPF_PACKAGE_PAT`); when it prints `FAIL`, stop and show the user that line. `E401` or a 404 on `@onestack/*` means the feed credential expired: stop and ask the user to run `npm run npmauth` in the main checkout (or renew the PAT). Do not work around it.
 
 ### 4. Backend and states
 

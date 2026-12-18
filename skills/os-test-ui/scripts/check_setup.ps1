@@ -64,7 +64,10 @@ if (Tool gh) {
 # Synapse main checkout
 if (Test-Path "$Synapse/package.json") {
   Report OK 'synapse checkout' $Synapse
-  if (Test-Path "$Synapse/.npmrc") { Report OK 'synapse .npmrc' 'present (not read)' } else { Report FAIL 'synapse .npmrc' "missing in $Synapse; installs of @onestack/* will fail (SETUP.md: Synapse)" }
+  $pat = @('AZURE_DEV_OPS_PAT', 'XPF_PACKAGE_PAT') | Where-Object { [Environment]::GetEnvironmentVariable($_) } | Select-Object -First 1
+  if (Test-Path "$Synapse/.npmrc") { Report OK 'synapse .npmrc' 'present (not read)' }
+  elseif ($pat) { Report FAIL 'synapse .npmrc' "missing in $Synapse; $pat is set, so write it with scripts/write_npmrc.ps1 -Path $(Join-Path $Synapse '.npmrc') (SETUP.md: Synapse)" }
+  else { Report FAIL 'synapse .npmrc' "missing in $Synapse, and neither AZURE_DEV_OPS_PAT nor XPF_PACKAGE_PAT is set; installs of @onestack/* will fail. On a cloud agent add one as a team or environment secret (runs launched from Teams get no personal secrets); otherwise az login, then npm run npmauth (SETUP.md: Synapse)" }
   if (Test-Path "$Synapse/.env") { Report OK 'synapse .env' 'present (not read)' } else { Report FAIL 'synapse .env' "missing; copy .env.example to .env in $Synapse (SETUP.md: Synapse)" }
   if (Test-Path "$Synapse/node_modules/@onestack") { Report OK 'synapse install' 'node_modules\@onestack present, so the feed worked at least once' } else { Report WARN 'synapse install' 'no node_modules\@onestack; run `npm ci` once in the checkout to prove the feed credential (SETUP.md: Synapse)' }
 } else { Report FAIL 'synapse checkout' "no package.json at $Synapse; clone it there, or set OS_TEST_UI_SYNAPSE to the clone (SETUP.md: Synapse)" }
