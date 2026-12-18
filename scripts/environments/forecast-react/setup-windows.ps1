@@ -13,13 +13,15 @@
         .env.example, and write access for the SQL service to xperiflow\database_backups.
       Per user, in this (unelevated) shell because RunAs drops the injected secrets:
         sqlpackage into xperiflow\environment\cloud_sync\bin, Miniconda and the pyxperiflow env (xperiflow's
-        own install_conda_env.ps1; needs PrivatePipIndex and AZURE_DEV_OPS_PAT), Synapse npm ci (a temporary
-        .npmrc from AZURE_DEV_OPS_PAT or XPF_PACKAGE_PAT, deleted after), Playwright Chromium for the
+        own install_conda_env.ps1; needs PrivatePipIndex, which carries its PAT), Synapse npm ci (a temporary
+        .npmrc from AZURE_DEV_OPS_PAT, else XPF_PACKAGE_PAT, through os-test-ui's write_npmrc.ps1, deleted after), Playwright Chromium for the
         os-test-ui harness and for Synapse's own @playwright/test, straight from cdn.playwright.dev.
       Writes no secret to disk that outlives the step.
   -Phase start    (environment.json "start"; runs at each agent boot, all secrets)
       Starts SQL Server if it is stopped and writes xperiflow\.env from .env.example when it is missing
-      (secrets filled from the agent's environment; never written at install, so never in the snapshot).
+      (secrets filled from the agent's environment; never written at install, so never in the snapshot), and
+      Synapse's .npmrc from AZURE_DEV_OPS_PAT, else XPF_PACKAGE_PAT. A run launched from the Cursor Teams
+      integration is a service-account run and gets only team and environment secrets, never personal ones.
   -Phase check    Read-only: one OK/WARN/FAIL line per tool. Exits 1 on any FAIL.
   Windows only (Windows PowerShell 5.1 or pwsh 7); it stops at once on any other OS. A Linux environment needs
   its own setup script beside this one; nothing here is used by Kyber's skills.
@@ -48,6 +50,7 @@ $ProgressPreference = 'SilentlyContinue'
 $xperiflow = Join-Path $Repos 'xperiflow'
 $synapse = Join-Path $Repos 'synapse'
 $kyber = Join-Path $Repos 'Kyber'
+$npmrcWriter = Join-Path $kyber 'skills\os-test-ui\scripts\write_npmrc.ps1'
 $condaRoot = Join-Path $env:LOCALAPPDATA 'miniconda3'
 $work = Join-Path $env:ProgramData 'forecast-react-setup'
 $minSqlpackage = [version]'170.3.93.6'
@@ -283,7 +286,8 @@ function Install-User {
         Push-Location $xperiflow; & $py -c 'import environment.cloud_sync.pull_from_cloud' *> $null; $ok = $LASTEXITCODE -eq 0; Pop-Location
         if ($ok) { Log OK 'pyxperiflow env' 'imports environment.cloud_sync.pull_from_cloud'; return }
       }
-      if (-not $env:PrivatePipIndex -or -not $env:AZURE_DEV_OPS_PAT) { throw 'PrivatePipIndex and AZURE_DEV_OPS_PAT must be team or environment secrets (install runs without personal secrets)' }
+      # install_conda_env.ps1 takes the feed PAT from inside PrivatePipIndex, so no separate PAT is needed here.
+      if (-not $env:PrivatePipIndex) { throw 'PrivatePipIndex must be a team or environment secret (install runs without personal secrets)' }
       $env:PYTHON_KEYRING_BACKEND = 'keyring.backends.null.Keyring'
       & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $xperiflow 'environment\local\install_conda_env.ps1') -RepoLocation $Repos
       if ($LASTEXITCODE -ne 0) { throw "install_conda_env.ps1 exited $LASTEXITCODE" }
@@ -321,14 +325,12 @@ function Install-User {
       $lockHash = (Get-FileHash "$synapse\package-lock.json").Hash
       $stamp = Join-Path $synapse 'node_modules\.forecast-react-lock-hash'
       if ((Test-Path "$synapse\node_modules\next") -and (Test-Path $stamp) -and ((Get-Content $stamp) -eq $lockHash)) { Log OK 'synapse npm ci' 'node_modules matches package-lock.json'; return }
-      $pat = if ($env:AZURE_DEV_OPS_PAT) { $env:AZURE_DEV_OPS_PAT } elseif ($env:XPF_PACKAGE_PAT) { $env:XPF_PACKAGE_PAT } else { '' }
       $npmrc = Join-Path $synapse '.npmrc'
       $hadNpmrc = Test-Path $npmrc
       if (-not $hadNpmrc) {
-        if (-not $pat) { throw 'no .npmrc and no AZURE_DEV_OPS_PAT/XPF_PACKAGE_PAT for the @onestack feed' }
-        $feed = '//pkgs.dev.azure.com/AIOperationalAnalytics/_packaging/AIOperationalAnalytics/npm/registry/'
-        $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($pat))
-        [IO.File]::WriteAllText($npmrc, "@onestack:registry=https:$feed`n${feed}:username=ado`n${feed}:_password=$b64`n${feed}:email=npm@example.com`n")
+        $out = & $npmrcWriter -Path $npmrc
+        $out | ForEach-Object { Log '' '' "  $_" }
+        if ($LASTEXITCODE -ne 0) { throw 'no .npmrc for the @onestack feed (see the line above)' }
       }
       try {
         Push-Location $synapse
@@ -420,15 +422,10 @@ function Start-Agent {
   }
   # os-test-ui runs npm ci in its worktrees with this .npmrc; written per boot so the PAT never lands in the snapshot.
   Step 'synapse .npmrc' {
-    $npmrc = Join-Path $synapse '.npmrc'
-    if (Test-Path $npmrc) { Log OK 'synapse .npmrc' 'present (not read)'; return }
-    $pat = if ($env:AZURE_DEV_OPS_PAT) { $env:AZURE_DEV_OPS_PAT } elseif ($env:XPF_PACKAGE_PAT) { $env:XPF_PACKAGE_PAT } else { '' }
-    if (-not $pat) { Log WARN 'synapse .npmrc' 'no AZURE_DEV_OPS_PAT or XPF_PACKAGE_PAT; npm ci of @onestack/* needs one (or az login + npm run npmauth)'; return }
-    $feed = '//pkgs.dev.azure.com/AIOperationalAnalytics/_packaging/AIOperationalAnalytics/npm/registry/'
-    $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($pat))
-    [IO.File]::WriteAllText($npmrc, "@onestack:registry=https:$feed`n${feed}:username=ado`n${feed}:_password=$b64`n${feed}:email=npm@example.com`n")
-    & icacls $npmrc /inheritance:r /grant:r "$($env:USERNAME):(F)" *> $null
-    Log OK 'synapse .npmrc' 'written from the PAT secret (gitignored; not in the snapshot)'
+    if (-not (Test-Path "$synapse\package.json")) { Log SKIP 'synapse .npmrc' "no $synapse"; return }
+    $detail = (@(& $npmrcWriter -Path (Join-Path $synapse '.npmrc')) -join ' ') -replace '^\w+\s+synapse \.npmrc\s+', ''
+    # A missing PAT only WARNs: the boot goes on, and the line says which secret to add.
+    if ($LASTEXITCODE -eq 0) { Log OK 'synapse .npmrc' $detail } else { Log WARN 'synapse .npmrc' $detail }
   }
 }
 
@@ -461,6 +458,10 @@ function Check-All {
     $env:PYTHONPATH = $xperiflow; Push-Location $xperiflow
     try { & "$condaRoot\envs\pyxperiflow\python.exe" $probe 2>$null | Select-Object -Last 1 } finally { Pop-Location; Remove-Item env:PYTHONPATH; Remove-Item $probe -ErrorAction SilentlyContinue } } 'pyxperiflow env missing or broken'
   Has 'xperiflow cli' { $pip = & "$condaRoot\envs\pyxperiflow\python.exe" -m pip show xperiflow 2>$null; if ((Test-Path "$condaRoot\envs\pyxperiflow\Scripts\xperiflow.exe") -and $pip) { ($pip | Select-String '^Version:').Line + ' (editable)' } } 'xperiflow package not installed in pyxperiflow'
+  Has 'npm feed credential' {
+    if (Test-Path "$synapse\.npmrc") { 'synapse .npmrc present (not read)' }
+    elseif ($env:AZURE_DEV_OPS_PAT) { 'no .npmrc yet; start writes it from AZURE_DEV_OPS_PAT' }
+    elseif ($env:XPF_PACKAGE_PAT) { 'no .npmrc yet; start writes it from XPF_PACKAGE_PAT (AZURE_DEV_OPS_PAT not set)' } } 'no synapse .npmrc and neither AZURE_DEV_OPS_PAT nor XPF_PACKAGE_PAT is set; add one as a team or environment secret (runs launched from Teams get no personal secrets)'
   Has 'synapse node_modules' { if (Test-Path "$synapse\node_modules\@onestack") { 'node_modules\@onestack present' } } 'run install (npm ci)'
   Has 'playwright chromium' { $d = "$env:LOCALAPPDATA\ms-playwright"; (Get-ChildItem $d -Directory -Filter 'chromium*' -ErrorAction SilentlyContinue).Name -join ', ' } 'no Playwright Chromium downloaded'
   Has 'microsoft edge' { (Get-Item "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe").VersionInfo.ProductVersion } 'no Edge (Playwright channel msedge fallback)'
