@@ -337,6 +337,7 @@ JSON_TYPES = {
     "array": list,
     "string": str,
     "boolean": bool,
+    "integer": int,
 }
 
 
@@ -361,18 +362,25 @@ def validate(value: object, schema: dict, root: dict, where: str = "config") -> 
     if "enum" in schema and value not in schema["enum"]:
         return [f"{where} must be one of {', '.join(map(str, schema['enum']))}, got {value!r}"]
     kind = schema.get("type")
-    if kind and not isinstance(value, JSON_TYPES[kind]):
+    if kind and (not isinstance(value, JSON_TYPES[kind]) or (kind == "integer" and isinstance(value, bool))):
         return [f"{where} must be a {kind}, got {value!r}"]
+    if kind == "integer" and value < schema.get("minimum", value):
+        errors.append(f"{where} must be at least {schema['minimum']}, got {value!r}")
     if isinstance(value, dict):
         props = schema.get("properties", {})
+        extra = schema.get("additionalProperties")
         for key in schema.get("required", []):
             if key not in value:
                 errors.append(f"{where}.{key} is required")
         for key, sub in value.items():
+            if "propertyNames" in schema:
+                errors += validate(key, schema["propertyNames"], root, f"{where} key")
             if key in props:
                 errors += validate(sub, props[key], root, f"{where}.{key}")
-            elif schema.get("additionalProperties") is False:
+            elif extra is False:
                 errors.append(f"{where}.{key} is not a known key")
+            elif isinstance(extra, dict):
+                errors += validate(sub, extra, root, f"{where}.{key}")
     if isinstance(value, list):
         if len(value) < schema.get("minItems", 0):
             errors.append(f"{where} needs at least {schema['minItems']} entries")
@@ -832,7 +840,7 @@ def resolve(root: Path, home: Path, available: set[str] | None, user: dict | Non
         "skills": {name: skill for name, skill in declared.items() if name not in disabled["skills"]},
         "extensions": find_extensions(root, home, layers, disabled["skills"], known_skills),
         "slots": slots,
-        "pr": {"draft": bool(config.get("pr", {}).get("draft"))},
+        "pr": {"draft": bool(config.get("pr", {}).get("draft")), "repos": config.get("pr", {}).get("repos", {})},
         "git": {"baseBranch": config.get("git", {}).get("baseBranch")},
         "ticket": config.get("ticket", {}),
         "records": str(expand(config["records"], home)) if config.get("records") else str(home / "records"),
@@ -857,6 +865,7 @@ def render_text(run: dict) -> str:
         f"disabled skills: {', '.join(run['disabled']['skills']) or 'none'}",
         f"config: {', '.join(c['path'] for c in run['sources']['configs']) or 'none (defaults)'}",
         f"pr.draft: {'yes' if run['pr']['draft'] else 'no'}",
+        f"pr.repos: {', '.join(run['pr']['repos']) or 'none'} (kyber_pr_meta.py sets their reviewers, labels and milestone)",
         f"git.baseBranch: {run['git']['baseBranch'] or 'the repo default branch'}",
         f"records: {run['records']}",
         f"layers: {layers}",
