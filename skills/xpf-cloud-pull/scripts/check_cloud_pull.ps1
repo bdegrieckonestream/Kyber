@@ -71,7 +71,7 @@ if ($bootstraps) {
   if (-not $py3) { Report FAIL 'python3' 'not on PATH; cloud_pull.ps1 sets Linux up with linux_bootstrap.py, which needs it' }
   else {
     $out = @(& $py3.Source (Join-Path $PSScriptRoot 'linux_bootstrap.py') secrets --xperiflow $Xperiflow)
-    if ($LASTEXITCODE -eq 0) { Report OK 'team secrets' 'SITE_NAME and the feed token are set, or not needed (values not shown)' }
+    if ($LASTEXITCODE -eq 0) { Report OK 'team secrets' ((@($out) -match '^OK' | Select-Object -First 1) -replace '^OK\s+secrets\s+', '') }
     else { Report FAIL 'team secrets' ((@($out) -match '^FAIL' | Select-Object -First 1) -replace '^FAIL\s+secrets\s+', '') }
   }
 }

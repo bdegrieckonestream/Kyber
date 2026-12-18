@@ -2,7 +2,7 @@
 name: kyber
 description: "Kyber's front door. Routes a task to a playbook, resolves Kyber's config (check-in level, disabled items, model roles, team layers, slots, extension skills), runs the steps, proves the result, and records the run (step timing, usage line, feedback). Use for /kyber, /kyber <task>, /kyber setup, /kyber setup update, /kyber feedback <note>, /kyber retro, or starting any task in a repo that uses Kyber."
 metadata:
-  kyber-version: "13"
+  kyber-version: "14"
   origin: kyber
 ---
 
@@ -10,7 +10,7 @@ metadata:
 
 `/kyber setup` and `/kyber setup update` (or `/kyber update`) follow `<kyber>/references/setup.md`: read it first. `/kyber feedback <note>` runs **Feedback** below. `/kyber retro` is a task routed straight to the `retro` playbook, `<kyber>/playbooks/retro/PLAYBOOK.md`. Anything else is a task: run **Run**.
 
-This file's folder is `<kyber>`: put its absolute path wherever this file says `<kyber>`. The plugin root, written `<root>` below, is `<kyber>/../..`; when `<kyber>/.plugin-root` exists (the skills were copied into `~/.cursor/skills` by `scripts/install-skills`, with no plugin), `<root>` is the folder that file names, a full clone of Kyber. On a Cursor Cloud Agent VM, where Settings > Skills > Sync copied the skills, that file names a folder on the person's own machine. Run `python3 <kyber>/scripts/kyber_config.py where` first and read `<root>` from its JSON: it uses a Kyber checkout in the workspace, else `~/.kyber/kyber`, else clones https://github.com/bdegrieckonestream/Kyber.git there, with no action from the user. If it can't (no git or no network), show its message and stop. Every script does the same lookup itself.
+This file's folder is `<kyber>`: put its absolute path wherever this file says `<kyber>`. The plugin root, written `<root>` below, is `<kyber>/../..`; when `<kyber>/.plugin-root` exists (the skills were copied into `~/.cursor/skills` by `scripts/install-skills`, with no plugin), `<root>` is the folder that file names, a full clone of Kyber. On a Cursor Cloud Agent VM, where Settings > Skills > Sync copied the skills, that file names a folder on the person's own machine. Run `python3 <kyber>/scripts/kyber_config.py where` first and read `<root>` from its JSON: it uses a Kyber checkout in the workspace, else `~/.kyber/kyber`, else clones https://github.com/bdegrieckonestream/Kyber.git there, with no action from the user. If it can't (no git or no network), show its message and stop. Every script does the same lookup itself. On a cloud VM `where` also fast-forwards a clean Kyber checkout on its default branch, because the environment's snapshot holds the Kyber of when it was built; when its `refresh` says `updated`, read this file again before going on, and use `toVersion` as the run's Kyber version.
 
 ## Run
 

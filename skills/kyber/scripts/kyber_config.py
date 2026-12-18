@@ -54,7 +54,10 @@ line or whitespace separated ("-" reads stdin). With it, every resolved slug is
 checked; without it, slugs are checked for shape only.
 
 `where` prints the plugin root, whether this is a Cursor Cloud Agent VM, and
-the config files in force. On a cloud VM the synced skills' `.plugin-root`
+the config files in force. On a cloud VM it first fast-forwards a clean Kyber
+checkout on its default branch (`refresh` in its JSON; KYBER_NO_UPDATE=1 turns
+it off), because the environment's snapshot holds the Kyber of when it was
+built. On a cloud VM the synced skills' `.plugin-root`
 names a folder that isn't there, so the root is a Kyber checkout in the
 workspace, else a clone made into ~/.kyber/kyber. KYBER_CLOUD=1 or 0 overrides
 the cloud detection; KYBER_CLONE names a checkout to use; KYBER_WORKSPACE names
@@ -1037,13 +1040,60 @@ def export(home: Path, args: argparse.Namespace) -> dict:
     return result
 
 
+def refresh_checkout(root: Path, env: dict | None = None) -> dict:
+    """Fast-forward a cloud VM's Kyber checkout to its remote default branch, so a run doesn't use the snapshot's copy.
+
+    A cloud environment clones its repos when its snapshot is built and every run reuses that checkout, so a run
+    started after a Kyber merge still loads the Kyber of the last snapshot. Only a clean checkout on the remote's
+    default branch moves, and only by fast-forward: a branch someone is working on, local edits or local commits are
+    left alone. KYBER_NO_UPDATE=1 turns it off. Never raises; the result says what happened.
+    """
+    env = os.environ if env is None else env
+    if (env.get("KYBER_NO_UPDATE") or "").strip().lower() in ("1", "true", "yes"):  # pragma: allowlist secret
+        return {"skipped": "KYBER_NO_UPDATE is set"}
+    if not (root / ".git").exists():
+        return {"skipped": f"{root} is not a git checkout"}
+
+    def out(*args: str, timeout: int = 30) -> tuple[int, str]:
+        try:
+            proc = run_git(list(args), cwd=root, timeout=timeout)
+        except OSError as exc:
+            return 1, str(exc)
+        return proc.returncode, (proc.stdout if proc.returncode == 0 else last_line(proc)).strip()
+
+    code, branch = out("symbolic-ref", "-q", "--short", "HEAD")
+    if code:
+        return {"skipped": "the checkout is not on a branch"}
+    code, remote_head = out("symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD")
+    default = remote_head.split("/", 1)[1] if not code and "/" in remote_head else None
+    if (branch != default) if default else (branch not in ("main", "master")):
+        return {"skipped": f"the checkout is on {branch}, not the default branch"}
+    code, dirty = out("status", "--porcelain", "--untracked-files=no")
+    if code or dirty:
+        return {"skipped": "the checkout has local changes"}
+    _, before = out("rev-parse", "HEAD")
+    old_version = plugin_version(root)
+    code, err = out("fetch", "-q", "origin", branch, timeout=90)
+    if code:
+        return {"skipped": f"git fetch failed: {err}", "commit": before[:7]}
+    code, err = out("merge", "--ff-only", "-q", "FETCH_HEAD")
+    if code:
+        return {"skipped": f"can't fast-forward {branch}: {err}", "commit": before[:7]}
+    _, after = out("rev-parse", "HEAD")
+    return {"updated": before != after, "branch": branch, "from": before[:7], "to": after[:7], "fromVersion": old_version, "toVersion": plugin_version(root)}
+
+
 def where(root: Path, home: Path) -> dict:
     """What a run needs to know first: the plugin root, whether this is a cloud VM, and which config files apply."""
+    refresh = refresh_checkout(root) if is_cloud() else None
+    if refresh and refresh.get("updated"):
+        print(f"kyber: updated {root} from {refresh['from']} ({refresh['fromVersion']}) to {refresh['to']} ({refresh['toVersion']})", file=sys.stderr)
     sources, warnings = config_sources(home)
     cloud = is_cloud()
     return {
         "root": str(root),
         "version": plugin_version(root),
+        "refresh": refresh,
         "notes": ROOT_NOTES,
         "cloud": cloud,
         "home": str(home),

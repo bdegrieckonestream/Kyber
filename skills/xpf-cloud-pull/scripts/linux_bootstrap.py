@@ -2,9 +2,11 @@
 
 Does by hand-free what the first Linux proof did by hand (2026-12-17), each step only when it is missing:
 
-  secrets  the secrets the setup needs (SITE_NAME; UV_PUBLISH_TOKEN while the .venv or the xperiflow image is
-           missing), as one FAIL naming the team secret to add. Runs launched from Teams get only team and
-           environment secrets, never personal ones.
+  secrets  the one secret the setup needs: a feed token for the AIOperationalAnalytics Python feeds while the .venv
+           or the xperiflow image is missing (UV_PUBLISH_TOKEN, else AZURE_DEV_OPS_PAT, else the team's
+           XPF_PACKAGE_PAT), as one FAIL naming the secrets to add. Runs launched from Teams get only team and
+           environment secrets, never personal ones. SITE_NAME is only the local site's name: without the secret it
+           comes from container.env.example's template with this machine's user name.
   prepare  secrets, then the tools (ODBC Driver 18, sqlcmd, az, pwsh, unzip; sqlpackage in ~/sqlpackage; azcopy;
            uv), Docker and its daemon, xperiflow's container.env (from container.env.example and the secrets, with
            Azurite as local storage) and a host-side .env from it (localhost,14330 and 127.0.0.1), the checkout's
@@ -46,10 +48,12 @@ AZURITE_IMAGE = "mcr.microsoft.com/azure-storage/azurite:latest"
 ENGINE_CONTAINERS = ("xperiflow-proxy", "xperiflow-dash", "xperiflow-fastapi")
 RESOURCE_KEYS = ("FRAMEWORK", "DATASOURCES", "ROUTINE_STORE", "EPHEMERAL_STORE", "SHARED_STORE")
 LOCAL_STORAGE = ("AZURE_STORAGE_CONNECTION_STRING", "AZURE_STORAGE_ACCOUNT_NAME")
+FEED_TOKENS = ("UV_PUBLISH_TOKEN", "AZURE_DEV_OPS_PAT", "XPF_PACKAGE_PAT")
+FEED_SECRET = " or ".join(FEED_TOKENS)
 SECRET_WHY = {
-    "SITE_NAME": "the local site name the engine keys its blob containers by, such as ais-local-<name>.onestreamtest.com-AIS1",
-    "UV_PUBLISH_TOKEN": "an Azure DevOps token that reads the AIOperationalAnalytics Python feeds, to build xperiflow's .venv and image",
+    FEED_SECRET: "an Azure DevOps token that reads the AIOperationalAnalytics Python feeds, to build xperiflow's .venv (its onestream.* packages) and image",
 }
+SITE_TEMPLATE = "ais-local-{{USERNAME}}.onestreamtest.com-AIS1"
 SECRETS_HOME = "Cursor Settings > Cloud Agents > Secrets"
 
 
@@ -126,6 +130,15 @@ def set_key(text: str, key: str, value: str) -> str:
     return text.rstrip("\n") + "\n" + line + "\n"
 
 
+def detached(command: str, log: str) -> str:
+    """Shell text that starts a daemon in the background without holding the caller's output pipes open.
+
+    Only the daemon may be backgrounded, with every standard stream redirected: `(a || b &)` backgrounds the whole
+    list in a subshell that keeps the captured stdout open while it waits for b, so the caller never returns.
+    """
+    return f"{{ nohup {command} >{log} 2>&1 </dev/null & }}"
+
+
 def azurite_connection(host: str, key: str) -> str:
     base = f"http://{host}"
     return (
@@ -168,20 +181,38 @@ class LinuxBootstrap:
         return path.is_file() and path.read_text(encoding="utf-8").startswith(MARKER)
 
     # secrets
+    def feed_token(self) -> tuple[str, str] | None:
+        """The first feed token set, as (name, value)."""
+        for name in FEED_TOKENS:
+            if self._env.get(name, "").strip():
+                return name, self._env[name].strip()
+        return None
+
+    def site_name(self) -> tuple[str, str]:
+        """The local SITE_NAME (with -cloud) and where it came from: the secret, else the example's template with this user."""
+        site = self._env.get("SITE_NAME", "").strip()
+        source = "the SITE_NAME secret"
+        if not site:
+            example = self._xpf / "container.env.example"
+            found = re.search(r"^SITE_NAME=(.*)$", example.read_text(encoding="utf-8"), re.M) if example.is_file() else None
+            template = found.group(1).strip().strip("'\"") if found else ""
+            template = template if "{{USERNAME}}" in template else SITE_TEMPLATE
+            user = re.sub(r"[^a-z0-9-]", "-", (self._env.get("USERNAME") or self._env.get("USER") or "cursor").lower()).strip("-") or "cursor"
+            site = template.replace("{{USERNAME}}", user)
+            source = f"container.env.example's template with user {user} (no SITE_NAME secret)"
+        return (site if "-cloud" in site else site + "-cloud"), source
+
     def missing_secrets(self) -> list[str]:
-        missing = []
-        keeps_own = self.container_env.is_file() and not self._ours(self.container_env)
-        if not keeps_own and not self._env.get("SITE_NAME", "").strip():
-            missing.append("SITE_NAME")
-        if not self._env.get("UV_PUBLISH_TOKEN") and (not self._venv_ready() or not self._image_ready()):
-            missing.append("UV_PUBLISH_TOKEN")
-        return missing
+        if not self.feed_token() and (not self._venv_ready() or not self._image_ready()):
+            return [FEED_SECRET]
+        return []
 
     def check_secrets(self) -> None:
         missing = self.missing_secrets()
         if missing:
             raise StepFailed(missing_secrets_message(missing))
-        report("OK", "secrets", "SITE_NAME and the feed token are set, or not needed (values not shown)")
+        token = self.feed_token()
+        report("OK", "secrets", f"feed token {'from ' + token[0] if token else 'not needed (the .venv and image are built)'} (values not shown)")
 
     # commands
     def _root(self, what: str = "this step") -> list[str]:
@@ -270,7 +301,7 @@ class LinuxBootstrap:
             return
         if not self._sh.which("docker"):
             self._bash("curl -fsSL https://get.docker.com | sh", "Docker install", root=True)  # pragma: allowlist secret
-        self._bash("(systemctl start docker 2>/dev/null) || (pgrep -x dockerd >/dev/null || nohup dockerd >/var/log/dockerd.log 2>&1 &)", "dockerd start", root=True)  # pragma: allowlist secret
+        self._bash(f"(systemctl start docker 2>/dev/null) || pgrep -x dockerd >/dev/null || {detached('dockerd', '/var/log/dockerd.log')}", "dockerd start", root=True)  # pragma: allowlist secret
         for _ in range(60):
             if self._sh.run(self._root() + ["docker", "info"], timeout=30)[0] == 0:
                 break
@@ -329,9 +360,7 @@ class LinuxBootstrap:
             raise StepFailed(f"no container.env.example in {self._xpf}; check out a branch with xperiflow's Docker stack")
         old = env_values(self.container_env.read_text(encoding="utf-8")) if mine else {}
         sa = old.get("MSSQL_SA_PASSWORD") or self._env.get("MSSQL_SA_PASSWORD") or "Xp1!" + "".join(token.choice(string.ascii_letters + string.digits) for _ in range(24))
-        site = self._env["SITE_NAME"].strip()
-        if "-cloud" not in site:
-            site += "-cloud"
+        site, site_source = self.site_name()
         conn = azurite_connection("azurite", self._azurite_key())
         values = {**self._env, "AZURE_STORAGE_CONNECTION_STRING": conn, "AZURE_STORAGE_ACCOUNT_NAME": "devstoreaccount1"}
         text = example.read_text(encoding="utf-8").replace("replace-with-local-password", sa)
@@ -342,16 +371,17 @@ class LinuxBootstrap:
             text = set_key(text, key, values[key])
         self.container_env.write_text(MARKER + "\n" + text, encoding="utf-8")
         self.container_env.chmod(0o600)
-        report("OK", "container.env", "written (values not shown); SITE_NAME is the secret plus -cloud, local storage Azurite")
+        report("OK", "container.env", f"written (other values not shown); SITE_NAME {site} from {site_source}, local storage Azurite")
         if empty:
-            report("WARN", "container.env", f"left empty, not set on this agent: {', '.join(empty)}. The pull and the project list don't need them; engine features that call those services fail until they are added as team secrets")
+            report("WARN", "container.env", f"left empty, not set on this agent: {', '.join(empty)}. The pull and the engine's project list don't need them; engine features that call those cloud services (LLM and geocoding gateways, content safety, signed ephemeral links) fail without them")
         return MARKER + "\n" + text
 
     # venv
     def _venv_ready(self) -> bool:
         if not self.venv_python.exists():
             return False  # pragma: allowlist secret
-        return self._sh.run([str(self.venv_python), "-c", "import pyodbc, environment.cloud_sync.config"], cwd=self._xpf, timeout=120)[0] == 0
+        # storage_copy imports onestream.utils (a feed package); a .venv without the feed packages passes the other imports
+        return self._sh.run([str(self.venv_python), "-c", "import pyodbc, environment.cloud_sync.config, environment.cloud_sync.storage_copy"], cwd=self._xpf, timeout=120)[0] == 0
 
     def venv(self) -> None:
         if self._venv_ready():
@@ -361,7 +391,7 @@ class LinuxBootstrap:
             report("OK", "venv", f"would build {self._xpf / '.venv'} with uv (uv.lock, group dev)")
             return
         uv = self._uv()
-        tok = self._env.get("UV_PUBLISH_TOKEN", "")
+        tok = (self.feed_token() or ("", ""))[1]
         feeds = {f"UV_INDEX_{n}_{k}": v for n in ("ONESTREAM", "XPERIFLOW_RELEASE") for k, v in (("USERNAME", "dummy"), ("PASSWORD", tok))}
         started = time.monotonic()
         for args in (
@@ -423,10 +453,11 @@ class LinuxBootstrap:
             report("OK", "engine", f"would {'build ' + IMAGE + ', then ' if not self._image_ready() else ''}start fastapi, dash and the proxy and check {ENGINE_URL}/tsf/v1/projects lists {project_ids}")
             return
         if not self._image_ready():
-            if not self._env.get("UV_PUBLISH_TOKEN"):
-                raise StepFailed(missing_secrets_message(["UV_PUBLISH_TOKEN"]))
+            token = self.feed_token()
+            if not token:
+                raise StepFailed(missing_secrets_message([FEED_SECRET]))
             started = time.monotonic()
-            self._must(["docker", "build", "-t", IMAGE, "-f", "docker/app/Dockerfile", "--secret", "id=uv_publish_token,env=UV_PUBLISH_TOKEN", "."], "xperiflow image build", cwd=self._xpf, timeout=3600)
+            self._must(["docker", "build", "-t", IMAGE, "-f", "docker/app/Dockerfile", "--secret", "id=uv_publish_token,env=UV_PUBLISH_TOKEN", "."], "xperiflow image build", cwd=self._xpf, env={"UV_PUBLISH_TOKEN": token[1]}, timeout=3600)
             report("OK", "engine image", f"built {IMAGE} in {time.monotonic() - started:.0f}s")
         self._must(self._compose("up", "-d", "fastapi", "dash", "proxy"), "docker compose up fastapi dash proxy", cwd=self._xpf, timeout=1800)
         self._wait_healthy("xperiflow-fastapi", 600)

@@ -287,3 +287,53 @@ def test_update_does_not_resync_skills_whose_pointer_names_another_machine(vm: d
     assert ki.copies_point_here(clone) is False  # pragma: allowlist secret
     vm["pointer"].write_text(str(clone), encoding="utf-8")
     assert ki.copies_point_here(clone) is True  # pragma: allowlist secret
+
+
+@pytest.fixture
+def snapshot(tmp_path: Path) -> dict:
+    """A Kyber remote at 0.0.1 and an environment snapshot's clone of it, then a release the snapshot doesn't have."""
+    remote = make_clone(tmp_path / "remote")
+    git(remote, "init", "-q")
+    git(remote, "add", "-A")
+    git(remote, "commit", "-q", "-m", "0.0.1")
+    clone = tmp_path / "workspace-kyber"
+    git(tmp_path, "clone", "-q", str(remote), str(clone))
+    write(remote / ".cursor-plugin" / "plugin.json", json.dumps({"name": "kyber", "version": "0.0.2"}))
+    git(remote, "commit", "-q", "-am", "0.0.2")
+    return {"remote": remote, "clone": clone}
+
+
+def test_a_snapshot_checkout_is_fast_forwarded_to_the_latest_kyber(snapshot: dict) -> None:
+    result = kc.refresh_checkout(snapshot["clone"], env={})
+    assert result["updated"] is True and (result["fromVersion"], result["toVersion"]) == ("0.0.1", "0.0.2")  # pragma: allowlist secret
+    assert kc.plugin_version(snapshot["clone"]) == "0.0.2"
+    assert kc.refresh_checkout(snapshot["clone"], env={})["updated"] is False  # pragma: allowlist secret
+
+
+def test_where_on_the_cloud_refreshes_the_checkout_before_reporting_the_version(vm: dict, snapshot: dict) -> None:
+    info = kc.where(snapshot["clone"], vm["home"] / ".kyber")
+    assert info["version"] == "0.0.2" and info["refresh"]["updated"] is True  # pragma: allowlist secret
+
+
+def test_a_checkout_someone_is_working_on_is_left_alone(snapshot: dict) -> None:
+    clone = snapshot["clone"]
+    write(clone / "notes.md", "wip")
+    git(clone, "add", "notes.md")
+    assert "local changes" in kc.refresh_checkout(clone, env={})["skipped"]
+    git(clone, "checkout", "-q", "-b", "feature")
+    assert "not the default branch" in kc.refresh_checkout(clone, env={})["skipped"]
+    assert kc.plugin_version(clone) == "0.0.1"
+
+
+def test_local_commits_or_no_update_keep_the_snapshot_kyber(snapshot: dict) -> None:
+    clone = snapshot["clone"]
+    assert kc.refresh_checkout(clone, env={"KYBER_NO_UPDATE": "1"}) == {"skipped": "KYBER_NO_UPDATE is set"}
+    write(clone / "local.md", "mine")
+    git(clone, "add", "local.md")
+    git(clone, "commit", "-q", "-m", "local")
+    assert "can't fast-forward" in kc.refresh_checkout(clone, env={})["skipped"]
+    assert kc.plugin_version(clone) == "0.0.1"
+
+
+def test_a_plugin_folder_that_is_not_a_git_checkout_is_skipped(tmp_path: Path) -> None:
+    assert "not a git checkout" in kc.refresh_checkout(make_clone(tmp_path / "plain"), env={})["skipped"]

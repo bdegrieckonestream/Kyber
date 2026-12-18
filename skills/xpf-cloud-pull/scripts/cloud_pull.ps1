@@ -27,7 +27,7 @@
   file even with --skip-import. SQL Server must be 2025 or later (VECTOR columns) and accept SQL logins. With --skip-import given, Kyber
   imports nothing.
   On Linux, Kyber's import first sets the machine up with linux_bootstrap.py prepare (skip it with -NoBootstrap): the
-  secrets it needs (one FAIL naming the team secret to add, such as SITE_NAME), the tools, Docker, xperiflow's
+  feed token it needs (one FAIL naming the team secrets that would do), the tools, Docker, xperiflow's
   container.env and .env, the checkout's .venv (the default -Python), and SQL Server 2025 plus Azurite from xperiflow's
   docker/mounted-app stack. Without .env.cloud.<env> it runs cloud_pull_secrets.ps1 write and removes the file at the
   end. After the copy, linux_bootstrap.py engine builds and starts the engine and checks it lists the pulled projects.
