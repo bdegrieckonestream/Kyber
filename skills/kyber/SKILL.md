@@ -2,7 +2,7 @@
 name: kyber
 description: "Kyber's front door. Routes a task to a playbook, resolves Kyber's config (check-in level, disabled items, model roles, team layers, slots, extension skills), runs the steps, proves the result, and records the run (step timing, usage line, feedback). Use for /kyber, /kyber <task>, /kyber setup, /kyber setup update, /kyber feedback <note>, /kyber retro, or starting any task in a repo that uses Kyber."
 metadata:
-  kyber-version: "17"
+  kyber-version: "18"
   origin: kyber
 ---
 
@@ -69,7 +69,7 @@ A run stops at a checkpoint only when the run block's `stops` names it (`heavy` 
 
 **Hard limits, at every check-in level.** Never merge a PR. Never push to `main` or the repo's default branch. Stop at a checkpoint before any write outside the repo (an issue tracker, chat, a wiki, email), even at `none`. This replaces the line in poteto-mode's Autonomy section that lets ticket updates and team chat proceed without asking.
 
-**PRs.** When the run block says `pr.draft: yes`, open every PR as a draft and leave it draft; the user marks it ready. With `pr.draft: no`, open it ready for review unless the repo's rules or the environment say otherwise. PRs target `git.baseBranch`, else the repo's default branch. The run block's `pr.repos` names, per repo, the reviewers, labels and milestone its PR check needs; `open-pr` sets them with `scripts/kyber_pr_meta.py` right after the PR opens.
+**PRs.** When the run block says `pr.draft: yes`, open every PR as a draft and leave it draft; the user marks it ready. With `pr.draft: no`, open it ready for review unless the repo's rules or the environment say otherwise. PRs target `git.baseBranch`, else the repo's default branch. The run block's `pr.repos` names, per repo, the reviewers, labels and milestone its PR check needs; `open-pr` sets them with `scripts/kyber_pr_meta.py` right after the PR opens. Screenshots and videos go into PR text only as media GitHub shows inline, through `scripts/kyber_pr_media.py` (`open-pr` step 5), never as a `cursor.com` or `/opt/cursor/artifacts` link.
 
 ## Skills and extensions
 
