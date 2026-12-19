@@ -63,7 +63,7 @@ if (Tool gh) {
     $login = "$(gh api user --jq .login 2>$null)".Trim()
     $cloud = if ($env:KYBER_CLOUD) { $env:KYBER_CLOUD.Trim().ToLower() -notin '0', 'false', 'no' } else { [bool](Get-ChildItem Env: | Where-Object { $_.Name -like 'CLOUD_AGENT_*' } | Select-Object -First 1) -or (Test-Path '/agent/repos' -PathType Container) }  # pragma: allowlist secret
     $why = if (-not $login -or $login -match '\[bot\]$|^cursor') { "gh is signed in as $(if ($login) { $login } else { 'a GitHub App' }), not a user" } elseif ($cloud -and -not $env:GH_TOKEN) { 'GH_TOKEN is not set on this cloud VM, so gh may fall back to the Cursor GitHub App' }
-    if ($why) { Report WARN 'gh upload' "$why; it can read PRs but can't attach screenshots or clips (step 13). Add the user's own PAT as the secret GH_TOKEN (Cursor Settings > Cloud Agents > Secrets) and start a new agent. Until then the run saves them under $(Join-Path $home_ 'harness/runs/<run>/evidence') and hands back those paths (SETUP.md: GitHub CLI)" }
+    if ($why) { Report WARN 'gh upload' "$why; it can read PRs but can't attach screenshots or clips, so step 13 publishes them from $(Join-Path $home_ 'harness/runs/<run>/evidence') to the repo's kyber-media branch with kyber_pr_media.py: images show inline, clips as GIFs with an MP4 link. For clips that play as videos, add the user's own PAT as the secret GH_TOKEN (Cursor Settings > Cloud Agents > Secrets) and start a new agent (SETUP.md: GitHub CLI)" }
     else { Report OK 'gh upload' "signed in as $login; can attach screenshots and clips (step 13)" }
   } else { Report FAIL 'gh auth' 'not logged in: run `gh auth login` (SETUP.md: GitHub CLI)' }
 } else { Report FAIL 'gh' 'not on PATH; install GitHub CLI 2.99.0 or later (SETUP.md: GitHub CLI)' }

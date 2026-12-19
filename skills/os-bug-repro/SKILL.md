@@ -2,7 +2,7 @@
 name: os-bug-repro
 description: "Draft. Bring up a OneStream backend a bug can be reproduced on, on a laptop or a Cursor Cloud Agent VM, and capture the before and after screenshots of a Synapse UI bug with os-test-ui's harness. Real data first, with no prompt needed beyond the ticket: by default the reporter's project pulled from the ticket's QA environment via xpf-cloud-pull onto the Docker Xperiflow stack (a Linux cloud VM sets itself up); when the pull can't run here, a local Synapse pointed at the environment's live backend (synapse-live-env, a person signs in once); else that stack with a sim, and Synapse's hermetic fake XperiFlow only as a last resort. Reads run variables such as SITE_NAME from the prompt or the environment. Use when fix-bug or diagnosing-bugs needs a feedback loop for a Synapse or Xperiflow bug, or when asked to reproduce a QA ticket on its project and environment."
 metadata:
-  kyber-version: "11"
+  kyber-version: "12"
   origin: kyber
 ---
 
@@ -83,7 +83,7 @@ Reproduce on the reporter's real project whenever you can. Real data and a real 
 - **After the PR opens,** os-test-ui verifies it as the run's `ui-proof` when the run block leaves that slot to the base fallback (a run started from Teams carries no config): its claims are the ticket's acceptance criteria, run on the same tier and project, read-only unless the user approved a write. A fill the run block names wins.
 - **No screen, no screenshots.** A bug with no Synapse or Websmith screen (an engine API answer, a job, a script) skips the screenshots and os-test-ui: its loop is the failing request or test, and the report's Skipped line says `no UI surface`.
 - View every image before it goes anywhere, and write one plain sentence per image saying what it shows and which tier produced it (`live environment <key>` for the live tier). On the live tier, `after` runs the fixed Synapse against the same environment.
-- Posting is Kyber `open-pr` step 5: one `gh pr comment --attach` comment under the user's token, checked in `body_html`. A cloud worker whose `gh` is read-only hands the files and the command to the coordinator.
+- Posting is Kyber `open-pr` step 5, which embeds the before and after images inline from GitHub and never as a Cursor link: `gh pr comment --attach` when `kyber_pr_media.py mode` says `attach`, else `kyber_pr_media.py publish` to the repo's `kyber-media` branch and its Markdown in the body or a comment, then `kyber_pr_media.py check`. A cloud worker whose `gh` is read-only publishes the images itself; it no longer hands them to the coordinator.
 
 ## 5. Clean up
 

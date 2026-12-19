@@ -50,6 +50,7 @@ def test_the_cursor_github_app_warns_before_the_run_and_says_where_screenshots_g
     line = upload_line(check(tmp_path, "", cloud=True, gh_token=False))  # pragma: allowlist secret
     assert line.startswith("WARN") and "not a user" in line and "can't attach screenshots" in line
     assert "GH_TOKEN" in line and str(tmp_path / "home" / "harness" / "runs") in line
+    assert "kyber-media" in line and "GIF" in line
 
 
 def test_a_cloud_vm_without_gh_token_warns_even_when_gh_reads(tmp_path):
